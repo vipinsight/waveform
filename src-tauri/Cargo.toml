@@ -44,11 +44,11 @@ serde_json = "1"
 base64 = "0.23"
 # Checks a downloaded weight file before it is moved into place.
 sha2 = "0.11"
-reqwest = { version = "0.12", default-features = false, features = ["json", "multipart", "rustls-tls"] }
+reqwest = { version = "0.13", default-features = false, features = ["json", "multipart", "rustls"] }
 tokio = { version = "1", features = ["fs", "process", "io-util", "time", "sync", "rt-multi-thread", "macros", "signal"] }
 # Input-only HAL capture. An AudioContext in the webview attaches to the
 # speakers, which is what makes Music hitch when the mic opens.
-cpal = "0.15"
+cpal = "0.18"
 # FFTs for the meeting mixdown's echo canceller; see echo.rs.
 realfft = "3"
 # whisper.cpp, linked in rather than run as a subprocess. The metal feature
@@ -58,14 +58,14 @@ whisper-rs = { version = "0.16", default-features = false, features = ["metal"] 
 # llama.cpp, linked in beside whisper.cpp and for the same reason: the local
 # polish model is then one file the app can fetch, with no runtime to install.
 # Both crates vendor ggml; they share one Metal build in the final binary.
-llama-cpp-2 = { version = "0.1.156", default-features = false, features = ["metal"] }
+llama-cpp-2 = { version = "0.1.161", default-features = false, features = ["metal"] }
 # llama.cpp hands back tokens, not characters, and a multi-byte character can
 # arrive split across two of them. This is the decoder its own API takes.
 encoding_rs = "0.8"
 tauri-plugin-updater = "2"
-rusqlite = { version = "0.40.2", features = ["bundled"] }
+rusqlite = { version = "0.43", features = ["bundled"] }
 # Double Metaphone, for the dictionary's "sounds like a term" correction.
-rphonetic = "3.1.0"
+rphonetic = "4.0.2"
 
 [profile.release]
 # Cargo's default here is strip = "debuginfo", which runs Apple's strip over
