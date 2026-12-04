@@ -75,7 +75,9 @@ unreviewed code: build scripts execute on the Mac that holds signing credentials
 3. Mount the downloaded DMG, install the app, and test hold/release, locked
    dictation, Escape, microphone selection, insertion into another app, and the
    optional engines affected by this release. Check permission prompts and
-   preserve existing history/settings. Record the tested macOS version and chip.
+   preserve existing history/settings. Check the menu bar icon is the same size
+   as before, in light and dark, with and without the update dot. Record the
+   tested macOS version and chip.
 4. Confirm the app version, DMG name, manifest version, archive URL, signature,
    and `darwin-aarch64` platform agree. Test on the minimum supported macOS where
    possible; a successful build on newer macOS does not verify macOS 13 support.
