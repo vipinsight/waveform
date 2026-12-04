@@ -849,16 +849,19 @@
           <h1 class="display">Logs</h1>
           <p class="note">Held in memory only, cleared when Waveform quits.</p>
           <div class="log-actions">
-            <label class="log-follow">
-              <input id="log-follow" type="checkbox" class="switch" checked />
-              <span>Follow</span>
-            </label>
             <span class="row-actions">
               <button id="log-copy" class="pill-button" type="button">Copy</button>
               <button id="log-clear" class="pill-button" type="button">Clear</button>
             </span>
           </div>
-          <pre class="log-view" id="log-view" aria-live="polite" aria-label="Log"></pre>
+          <div class="log-frame">
+            <pre class="log-view" id="log-view" aria-live="polite" aria-label="Log"></pre>
+            <!-- Back to the newest line, once the reader scrolled up to read older ones. -->
+            <button id="log-latest" class="log-latest" type="button" hidden>
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.25" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14"/><path d="m19 12-7 7-7-7"/></svg>
+              Jump to latest
+            </button>
+          </div>
         </section>
 
         <!--

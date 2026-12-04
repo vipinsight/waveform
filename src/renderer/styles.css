@@ -1806,18 +1806,57 @@ kbd {
 .log-actions {
   display: flex;
   align-items: center;
-  justify-content: space-between;
+  justify-content: flex-end;
   gap: 12px;
   margin: 14px 2px 8px;
 }
 
-.log-follow {
-  display: flex;
+/* Holds the pill over the log's foot without it scrolling with the lines. */
+.log-frame {
+  position: relative;
+}
+
+.log-latest {
+  position: absolute;
+  bottom: 10px;
+  left: 50%;
+  z-index: 2;
+  display: inline-flex;
   align-items: center;
-  gap: 8px;
-  color: var(--ink-soft);
+  gap: 6px;
+  padding: 6px 12px 6px 10px;
+  border: 1px solid var(--hairline-strong);
+  border-radius: 999px;
+  background: var(--surface-raised);
+  box-shadow: var(--shadow-menu);
+  color: var(--ink);
+  font: inherit;
   font-size: 12px;
-  font-weight: 480;
+  font-weight: 560;
+  white-space: nowrap;
+  cursor: pointer;
+  transform: translateX(-50%);
+  animation: follow-in 160ms ease both;
+}
+
+.log-latest[hidden] {
+  display: none;
+}
+
+.log-latest:hover,
+.log-latest:focus-visible {
+  color: var(--accent);
+}
+
+.log-latest svg {
+  width: 12px;
+  height: 12px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .log-latest {
+    animation: none;
+  }
 }
 
 /* Monospace and scrollable in its own right: lines are long, and wrapping
