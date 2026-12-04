@@ -2736,7 +2736,58 @@ fn build_tray(app: &tauri::AppHandle) -> tauri::Result<()> {
         // receives tray menu events, and a second one ran every item twice --
         // "Record a meeting" started a recording, then failed to start another.
         .build(app)?;
+    if let Some(tray) = app.tray_by_id("waveform") {
+        size_tray_icon(&tray);
+    }
     Ok(())
+}
+
+/// How tall the menu bar icon is drawn, in points. tray-icon 0.24 drew every
+/// icon 18pt tall; 0.27 draws it at its pixel size, only shrinking it to fit
+/// the 22pt bar, so the 44px artwork came out larger than the system's own.
+const TRAY_ICON_HEIGHT: f64 = 18.0;
+
+/// Draws the icon just set at [`TRAY_ICON_HEIGHT`], keeping its pixels, so it
+/// stays sharp on a Retina screen. Called after every icon change, which
+/// replaces the image with one at the library's size.
+fn size_tray_icon(tray: &tauri::tray::TrayIcon) {
+    #[cfg(target_os = "macos")]
+    let _ = tray.with_inner_tray_icon(|inner| {
+        use objc2::encode::{Encode, Encoding};
+        use objc2::msg_send;
+        use objc2::runtime::AnyObject;
+
+        #[repr(C)]
+        struct Size {
+            width: f64,
+            height: f64,
+        }
+        unsafe impl Encode for Size {
+            const ENCODING: Encoding = Encoding::Struct("CGSize", &[f64::ENCODING, f64::ENCODING]);
+        }
+
+        let Some(item) = inner.ns_status_item() else { return };
+        unsafe {
+            let item = objc2::rc::Retained::as_ptr(&item) as *mut AnyObject;
+            let button: *mut AnyObject = msg_send![item, button];
+            if button.is_null() {
+                return;
+            }
+            // Held here, so the image outlives the button letting go of it below.
+            let image: *mut AnyObject = msg_send![button, image];
+            let Some(image) = objc2::rc::Retained::retain(image) else { return };
+            let size: Size = msg_send![&*image, size];
+            if size.height <= 0.0 {
+                return;
+            }
+            let width = size.width * TRAY_ICON_HEIGHT / size.height;
+            let _: () = msg_send![&*image, setSize: Size { width, height: TRAY_ICON_HEIGHT }];
+            // Set again so the button lays out for the new size.
+            let none: *mut AnyObject = std::ptr::null_mut();
+            let _: () = msg_send![button, setImage: none];
+            let _: () = msg_send![button, setImage: &*image];
+        }
+    });
 }
 
 /// The menu bar icon, with a small dot when a downloaded update is waiting.
@@ -2766,6 +2817,7 @@ pub(crate) fn refresh_tray_menu(app: &tauri::AppHandle) {
             if let Ok(icon) = tray_icon() {
                 let _ = tray.set_icon(Some(icon));
                 let _ = tray.set_icon_as_template(true);
+                size_tray_icon(&tray);
             }
         }
     });
