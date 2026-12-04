@@ -125,7 +125,7 @@ const element = {
   flowBarToggle: requireElement<HTMLInputElement>("flow-bar-toggle"),
   dockToggle: requireElement<HTMLInputElement>("dock-toggle"),
   logView: requireElement<HTMLElement>("log-view"),
-  logFollow: requireElement<HTMLInputElement>("log-follow"),
+  logLatest: requireElement<HTMLButtonElement>("log-latest"),
   logCopy: requireElement<HTMLButtonElement>("log-copy"),
   logClear: requireElement<HTMLButtonElement>("log-clear"),
   updateToggle: requireElement<HTMLInputElement>("update-toggle"),
@@ -297,6 +297,8 @@ let lastUpdateStage: UpdateEvent["stage"] | null = null;
 let updateNotesVersion: string | null = null;
 /** Everything the log has said this session, oldest first. */
 let logLines: LogLine[] = [];
+/** The log keeps its newest line in view, until the reader scrolls up to read older ones. */
+let logPinned = true;
 let settingsOpen = false;
 /** The Settings page last shown, so closing the prompt editor returns to it. */
 let settingsPage = "general";
@@ -747,6 +749,18 @@ function wireEvents(): void {
       .join("\n");
     void navigator.clipboard.writeText(text);
   });
+  // Scrolled away from the foot is reading back; scrolled to it is catching
+  // up. The log's own jumps to the foot land there, so they never unpin it.
+  element.logView.addEventListener("scroll", () => {
+    const view = element.logView;
+    logPinned = view.scrollHeight - view.scrollTop - view.clientHeight <= LOG_FOOT_SLACK;
+    element.logLatest.hidden = logPinned;
+  });
+  element.logLatest.addEventListener("click", () => {
+    logPinned = true;
+    element.logLatest.hidden = true;
+    scrollLogToEnd();
+  });
   element.logClear.addEventListener("click", () => {
     void host().clearLogs();
     logLines = [];
@@ -932,7 +946,12 @@ function showSettingsPage(page: string): void {
     section.hidden = section.dataset.page !== page;
   }
   // Lines pushed while the page was closed are in the buffer, not on screen.
-  if (page === "logs") void loadLogs();
+  // Opening it starts at the newest line again.
+  if (page === "logs") {
+    logPinned = true;
+    element.logLatest.hidden = true;
+    void loadLogs();
+  }
   // Labels are what name the devices, and WebKit hands them over only once
   // the microphone has been asked for.
   if (page === "audio") void refreshMicrophones(true);
@@ -959,8 +978,6 @@ async function loadLogs(): Promise<void> {
 
 function renderLogs(): void {
   const view = element.logView;
-  // Measured before the write, because appending changes both numbers.
-  const pinned = element.logFollow.checked;
   view.replaceChildren(
     ...logLines.map((line) => {
       const row = document.createElement("div");
@@ -977,7 +994,14 @@ function renderLogs(): void {
       return row;
     }),
   );
-  if (pinned) view.scrollTop = view.scrollHeight;
+  if (logPinned) scrollLogToEnd();
+}
+
+/** How near the foot, in pixels, still counts as at the newest line. */
+const LOG_FOOT_SLACK = 24;
+
+function scrollLogToEnd(): void {
+  element.logView.scrollTop = element.logView.scrollHeight;
 }
 
 function handleLogLine(line: LogLine): void {
