@@ -5932,6 +5932,68 @@ select {
   background: var(--accent-soft);
 }
 
+/* With the audio kept, a line is a place to jump to: click it to hear it. */
+.can-play > .meeting-line:not(.is-empty) {
+  cursor: pointer;
+}
+
+/* Over the transcript's foot, once the reader scrolled away from the audio. */
+.meeting-follow-dock {
+  position: relative;
+  flex: 0 0 auto;
+  height: 0;
+}
+
+.meeting-follow {
+  position: absolute;
+  bottom: 10px;
+  left: 50%;
+  z-index: 2;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 12px 6px 10px;
+  border: 1px solid var(--hairline-strong);
+  border-radius: 999px;
+  background: var(--surface-raised);
+  box-shadow: var(--shadow-menu);
+  color: var(--ink);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 560;
+  white-space: nowrap;
+  cursor: pointer;
+  transform: translateX(-50%);
+  animation: follow-in 160ms ease both;
+}
+
+.meeting-follow[hidden] {
+  display: none;
+}
+
+.meeting-follow:hover,
+.meeting-follow:focus-visible {
+  color: var(--accent);
+}
+
+.meeting-follow svg {
+  width: 12px;
+  height: 12px;
+}
+
+@keyframes follow-in {
+  from {
+    opacity: 0;
+    transform: translate(-50%, 4px);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .meeting-follow {
+    animation: none;
+  }
+}
+
 .meeting-line-play {
   display: inline-grid;
   width: 24px;

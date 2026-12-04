@@ -99,6 +99,7 @@ const element = {
   speakers: byId<HTMLElement>("meeting-speakers"),
   speakersPrompt: byId<HTMLElement>("meeting-speakers-prompt"),
   lines: byId<HTMLOListElement>("meeting-lines"),
+  follow: byId<HTMLButtonElement>("meeting-follow"),
   notes: byId<HTMLElement>("meeting-notes"),
   memo: byId<HTMLTextAreaElement>("meeting-memo"),
   memoState: byId<HTMLElement>("meeting-memo-state"),
@@ -141,6 +142,8 @@ let loadingAudio: { id: string; token: object; done: Promise<HTMLAudioElement | 
 let audioAskedFor: string | null = null;
 /** While playing, the waveform redraws every frame rather than on the coarse timeupdate. */
 let playFrame = 0;
+/** The transcript keeps the line being heard in view, until the reader scrolls or selects. */
+let following = true;
 let ticker: number | null = null;
 let installing: DiarizerInstallEvent | null = null;
 let level: MeetingLevelEvent | null = null;
@@ -202,6 +205,28 @@ export function bindMeetings(given: Options): void {
     const top = element.scroller.scrollTop;
     if (top > 24) element.detail.classList.add("is-compact");
     else if (top < 4) element.detail.classList.remove("is-compact");
+  });
+  // The reader moving the transcript themselves: it stops following the audio.
+  // Its own scrolls make none of these, so they never stop it.
+  for (const name of ["wheel", "touchmove"]) {
+    element.scroller.addEventListener(name, stopFollowing, { passive: true });
+  }
+  element.scroller.addEventListener("keydown", (event) => {
+    const target = event.target as HTMLElement;
+    if (target.closest("input, textarea, [contenteditable]")) return;
+    if (SCROLL_KEYS.has(event.key) || (event.key === " " && !target.closest("button"))) stopFollowing();
+  });
+  // So does picking out words to copy: the line under the selection stays put.
+  document.addEventListener("selectionchange", () => {
+    const selection = document.getSelection();
+    if (selection && !selection.isCollapsed && selection.anchorNode && element.lines.contains(selection.anchorNode)) {
+      stopFollowing();
+    }
+  });
+  element.follow.addEventListener("click", () => {
+    following = true;
+    renderFollow();
+    followPlayingLine();
   });
   element.prev.addEventListener("click", () => step(-1));
   element.next.addEventListener("click", () => step(1));
@@ -1148,6 +1173,7 @@ function openMeeting(id: string | null): void {
   element.detail.classList.remove("is-compact");
   findOpen = false;
   speakersOpen = false;
+  following = true;
   if (id === null && leaving) returnTo = leaving;
   renderList();
   renderEmpty();
@@ -1657,6 +1683,7 @@ function chooseTab(tab: Tab): void {
   chosenTab = tab;
   renderTabs();
   if (before !== tab) replay(tabPanel(tab));
+  if (before !== tab && tab === "transcript") followPlayingLine();
 }
 
 function renderTabs(): void {
@@ -1673,6 +1700,7 @@ function renderTabs(): void {
   }
   if (tab === "notes") sizeMemo();
   updateTabCount();
+  renderFollow();
 }
 
 function updateTabCount(): void {
@@ -2408,6 +2436,13 @@ function renderLines(): void {
           else void playFrom(line.startMs);
         });
         item.append(play);
+        // The whole row is a way in too, unless the click was a button's or
+        // ended a selection of its words.
+        item.addEventListener("click", (event) => {
+          if ((event.target as HTMLElement).closest("button, input, a")) return;
+          if (document.getSelection()?.isCollapsed === false) return;
+          void playFrom(line.startMs);
+        });
       }
 
       const time = document.createElement("span");
@@ -2520,6 +2555,15 @@ async function ensurePlayback(): Promise<HTMLAudioElement | null> {
     for (const name of ["timeupdate", "loadedmetadata", "seeked"]) {
       audio.addEventListener(name, updateProgress);
     }
+    // Pressing play or moving the play position is the reader asking to hear
+    // it: the transcript follows again, from wherever it was left.
+    for (const name of ["play", "seeked"]) {
+      audio.addEventListener(name, () => {
+        following = true;
+        renderFollow();
+        followPlayingLine();
+      });
+    }
     playback = { id, audio, url, peaks: wavPeaks(bytes, WAVE_SLICES) };
     updateProgress();
     return audio;
@@ -2580,6 +2624,7 @@ function stopPlayback(): void {
     playback = null;
   }
   markPlayingLine();
+  renderFollow();
 }
 
 /** Milliseconds of audio: the file's own length once known, else the meeting's. */
@@ -2600,6 +2645,7 @@ function renderPlayer(): void {
   element.play.setAttribute("aria-label", playing ? "Pause" : "Play");
   element.play.title = playing ? "Pause" : "Play";
   element.lines.classList.toggle("is-audio-playing", playing);
+  renderFollow();
   if (!playback && audioAskedFor !== meeting.id) void ensurePlayback().catch(showError);
   updateProgress();
 }
@@ -2699,6 +2745,49 @@ function markPlayingLine(): void {
   marked?.classList.remove("is-playing");
   if (idx === null) return;
   element.lines.querySelector(`.meeting-line[data-idx="${idx}"]`)?.classList.add("is-playing");
+  if (playback && !playback.audio.paused) followPlayingLine();
+}
+
+/** Keys that scroll the transcript when nothing focused takes them. */
+const SCROLL_KEYS = new Set(["ArrowUp", "ArrowDown", "PageUp", "PageDown", "Home", "End"]);
+
+/**
+ * Brings the line being heard back into view, a third of the way down, once
+ * it has left the view; a line already on screen is left where it is. Not
+ * while the reader is searching, has scrolled away, or is on another tab.
+ */
+function followPlayingLine(): void {
+  if (!following || !canFollow() || activeTab() !== "transcript" || element.find.value.trim()) return;
+  const line = element.lines.querySelector<HTMLElement>(".meeting-line.is-playing");
+  if (!line) return;
+  const view = element.scroller.getBoundingClientRect();
+  const box = line.getBoundingClientRect();
+  if (view.height === 0 || (box.top >= view.top && box.bottom <= view.bottom)) return;
+  const top = element.scroller.scrollTop + (box.top - view.top) - view.height / 3;
+  element.scroller.scrollTo({ top: Math.max(0, top), behavior: reducedMotion() ? "auto" : "smooth" });
+}
+
+/**
+ * Whether the lines carry times to follow by. Every stored line has one, but
+ * a transcript whose lines all share a single time has nothing to follow:
+ * it then plays as before, with no scrolling and no "Resume" button.
+ */
+function canFollow(): boolean {
+  const first = detail?.lines[0];
+  if (!detail || !first) return false;
+  return detail.lines.length === 1 || detail.lines.some((line) => line.startMs !== first.startMs);
+}
+
+function stopFollowing(): void {
+  if (!following) return;
+  following = false;
+  renderFollow();
+}
+
+/** "Resume auto-scroll" shows while the audio plays and the transcript was left behind. */
+function renderFollow(): void {
+  const playing = Boolean(playback && detail && playback.id === detail.meeting.id && !playback.audio.paused);
+  element.follow.hidden = following || !playing || !canFollow() || activeTab() !== "transcript";
 }
 
 // --- Helpers -----------------------------------------------------------------
