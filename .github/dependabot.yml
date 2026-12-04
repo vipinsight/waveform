@@ -15,6 +15,14 @@ updates:
       interval: weekly
     open-pull-requests-limit: 5
     groups:
+      # Its own PR: a Tauri or tray-icon bump can change how windows and the
+      # menu bar icon look (tray-icon 0.27 drew the icon larger), so it gets
+      # looked at in the app, not merged with the rest.
+      tauri:
+        patterns:
+          - "tauri*"
+          - "tray-icon"
+          - "muda"
       cargo:
         patterns:
           - "*"
