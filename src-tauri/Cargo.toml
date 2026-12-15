@@ -63,7 +63,7 @@ llama-cpp-2 = { version = "0.1.161", default-features = false, features = ["meta
 # arrive split across two of them. This is the decoder its own API takes.
 encoding_rs = "0.8"
 tauri-plugin-updater = "2"
-rusqlite = { version = "0.43", features = ["bundled"] }
+rusqlite = { version = "0.44", features = ["bundled"] }
 # Double Metaphone, for the dictionary's "sounds like a term" correction.
 rphonetic = "4.0.2"
 
