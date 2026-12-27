@@ -203,7 +203,8 @@ impl Default for AppSettings {
             dictionary_learning: "on".to_string(),
             microphone_device_id: String::new(),
             microphone_device_name: String::new(),
-            hotkey_id: "fn".to_string(),
+            // Windows never sees Fn; Right Alt is the nearest free thumb key.
+            hotkey_id: if cfg!(windows) { "right-option" } else { "fn" }.to_string(),
             hold_ms: 300,
             double_tap_ms: 420,
             overlay_placement: "bottom".to_string(),
@@ -277,7 +278,7 @@ impl AppSettings {
         }
         self.microphone_device_id = bounded_text(&self.microphone_device_id, 1_024);
         self.microphone_device_name = bounded_text(&self.microphone_device_name, 200);
-        if !HOTKEY_IDS.contains(&self.hotkey_id.as_str()) {
+        if !HOTKEY_IDS.contains(&self.hotkey_id.as_str()) || (cfg!(windows) && self.hotkey_id == "fn") {
             self.hotkey_id = base.hotkey_id.clone();
         }
         // A global accelerator is taken from every other app, so only the

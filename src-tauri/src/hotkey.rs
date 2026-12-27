@@ -90,6 +90,7 @@ pub fn key_code_for(hotkey_id: &str) -> Option<i64> {
 
 /// The binding as the interface names it, for the menu bar. Kept next to
 /// `key_code_for` so the two tables are edited together.
+#[cfg(not(windows))]
 pub fn label_for(hotkey_id: &str) -> Option<&'static str> {
     Some(match hotkey_id {
         "fn" => "Fn",
@@ -97,6 +98,20 @@ pub fn label_for(hotkey_id: &str) -> Option<&'static str> {
         "left-command" => "Left Command",
         "right-option" => "Right Option",
         "left-option" => "Left Option",
+        "right-shift" => "Right Shift",
+        _ => return None,
+    })
+}
+
+/// On Windows the Command keys are Ctrl and the Option keys are Alt; see
+/// `hotkey_windows::virtual_key_for`. Fn cannot be watched there.
+#[cfg(windows)]
+pub fn label_for(hotkey_id: &str) -> Option<&'static str> {
+    Some(match hotkey_id {
+        "right-command" => "Right Ctrl",
+        "left-command" => "Left Ctrl",
+        "right-option" => "Right Alt",
+        "left-option" => "Left Alt",
         "right-shift" => "Right Shift",
         _ => return None,
     })
@@ -133,7 +148,14 @@ impl HotkeyHelper {
     where
         F: Fn(HelperEvent) + Send + Sync + 'static,
     {
-        let mut child = Command::new(&binary)
+        let mut child = Command::new(&binary);
+        child.args(helper_args());
+        #[cfg(windows)]
+        {
+            // CREATE_NO_WINDOW: a helper started from the GUI app needs no console.
+            child.creation_flags(0x0800_0000);
+        }
+        let mut child = child
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::null())
@@ -270,6 +292,7 @@ fn describe_selection_failure(reason: Option<&str>) -> String {
 }
 
 /// Finds the helper binary: bundled beside the app, or built into dist/ in dev.
+#[cfg(not(windows))]
 pub fn find_helper(resource_dir: Option<&Path>, project_root: &Path) -> Option<PathBuf> {
     let mut candidates: Vec<PathBuf> = Vec::new();
     if let Ok(configured) = std::env::var("WAVEFORM_HOTKEY_BIN") {
@@ -286,6 +309,24 @@ pub fn find_helper(resource_dir: Option<&Path>, project_root: &Path) -> Option<P
             .map(|meta| meta.is_file() && meta.permissions().mode() & 0o111 != 0)
             .unwrap_or(false)
     })
+}
+
+/// On Windows the helper is the app's own executable; see hotkey_windows.rs.
+#[cfg(windows)]
+pub fn find_helper(_resource_dir: Option<&Path>, _project_root: &Path) -> Option<PathBuf> {
+    std::env::current_exe().ok()
+}
+
+/// Arguments the helper is started with.
+fn helper_args() -> &'static [&'static str] {
+    #[cfg(windows)]
+    {
+        &[crate::hotkey_windows::HELPER_FLAG]
+    }
+    #[cfg(not(windows))]
+    {
+        &[]
+    }
 }
 
 #[cfg(test)]

@@ -14,7 +14,7 @@
  * so it is left to speak for itself. `side` tells the HUD which way to point:
  * these keys come in pairs, and which one is meant is the whole difference.
  */
-export const HOTKEY_BINDINGS = [
+const MAC_HOTKEY_BINDINGS = [
   { id: "fn", label: "Fn", glyph: "fn", short: "Fn", side: null, keyCode: 63 },
   { id: "right-command", label: "Right Command", glyph: "⌘", short: "", side: "right", keyCode: 54 },
   { id: "left-command", label: "Left Command", glyph: "⌘", short: "", side: "left", keyCode: 55 },
@@ -23,13 +23,42 @@ export const HOTKEY_BINDINGS = [
   { id: "right-shift", label: "Right Shift", glyph: "⇧", short: "Shift", side: "right", keyCode: 60 },
 ] as const;
 
-export type HotkeyBinding = (typeof HOTKEY_BINDINGS)[number];
+export interface HotkeyBinding {
+  readonly id: (typeof MAC_HOTKEY_BINDINGS)[number]["id"];
+  readonly label: string;
+  readonly glyph: string;
+  readonly short: string;
+  readonly side: "left" | "right" | null;
+  readonly keyCode: number;
+}
 export type HotkeyBindingId = HotkeyBinding["id"] | "none";
 
-export const DEFAULT_HOTKEY_ID: HotkeyBindingId = "fn";
+/**
+ * Windows keeps the same ids and key codes -- the helper maps them -- but the
+ * keys are named for a PC keyboard: Command is Ctrl and Option is Alt. Fn
+ * never reaches Windows, so it is not offered there.
+ */
+const WINDOWS_NAMES: Partial<Record<HotkeyBinding["id"], Pick<HotkeyBinding, "label" | "glyph" | "short">>> = {
+  "right-command": { label: "Right Ctrl", glyph: "Ctrl", short: "" },
+  "left-command": { label: "Left Ctrl", glyph: "Ctrl", short: "" },
+  "right-option": { label: "Right Alt", glyph: "Alt", short: "" },
+  "left-option": { label: "Left Alt", glyph: "Alt", short: "" },
+};
+
+export const IS_WINDOWS =
+  typeof navigator !== "undefined" && /Windows/i.test(navigator.userAgent ?? "");
+
+export const HOTKEY_BINDINGS: readonly HotkeyBinding[] = IS_WINDOWS
+  ? MAC_HOTKEY_BINDINGS.filter(({ id }) => id !== "fn").map((binding) => ({
+      ...binding,
+      ...WINDOWS_NAMES[binding.id],
+    }))
+  : MAC_HOTKEY_BINDINGS;
+
+export const DEFAULT_HOTKEY_ID: HotkeyBindingId = IS_WINDOWS ? "right-option" : "fn";
 
 export function isHotkeyBindingId(value: unknown): value is HotkeyBindingId {
-  return value === "none" || HOTKEY_BINDINGS.some(({ id }) => id === value);
+  return value === "none" || MAC_HOTKEY_BINDINGS.some(({ id }) => id === value);
 }
 
 export function getHotkeyBinding(id: HotkeyBindingId): HotkeyBinding | null {

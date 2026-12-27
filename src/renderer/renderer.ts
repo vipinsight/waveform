@@ -15,7 +15,9 @@ import type {
   DictionaryTerm,
 } from "../shared/contracts";
 import {
+  DEFAULT_HOTKEY_ID,
   HOTKEY_BINDINGS,
+  IS_WINDOWS,
   getHotkeyBinding,
   hotkeyKeycap,
   hotkeyMenuLabel,
@@ -3932,7 +3934,10 @@ function permissionSteps(): SetupStep[] {
  * right-hand Option and Command are the two people reach for next. The rest
  * are offered, not advertised.
  */
-const KEYPICK_MAIN: readonly HotkeyBindingId[] = ["fn", "right-option", "right-command"];
+// Windows has no Fn to offer, and its Command keys are Ctrl; see hotkeys.ts.
+const KEYPICK_MAIN: readonly HotkeyBindingId[] = IS_WINDOWS
+  ? ["right-option", "right-command"]
+  : ["fn", "right-option", "right-command"];
 const KEYPICK_MORE: readonly HotkeyBindingId[] = ["left-option", "left-command", "right-shift"];
 
 /**
@@ -3943,8 +3948,9 @@ const KEYPICK_CODES: Record<string, HotkeyBindingId> = {
   Fn: "fn",
   AltRight: "right-option",
   AltLeft: "left-option",
-  MetaRight: "right-command",
-  MetaLeft: "left-command",
+  ...(IS_WINDOWS
+    ? { ControlRight: "right-command", ControlLeft: "left-command" }
+    : { MetaRight: "right-command", MetaLeft: "left-command" }),
   ShiftRight: "right-shift",
 };
 
@@ -3969,7 +3975,7 @@ function renderKeypick(): void {
       const name = document.createElement("span");
       name.className = "keypick-name";
       name.textContent = binding?.label ?? id;
-      if (id === "fn") {
+      if (id === DEFAULT_HOTKEY_ID) {
         const note = document.createElement("small");
         note.textContent = "Recommended";
         name.append(note);

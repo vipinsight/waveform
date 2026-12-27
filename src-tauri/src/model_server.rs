@@ -532,6 +532,17 @@ fn default_model() -> &'static ModelDefinition {
 /// running, and it is asked for once per row of the models page.
 pub fn installed_memory_mb() -> Option<u32> {
     static INSTALLED: std::sync::OnceLock<Option<u32>> = std::sync::OnceLock::new();
+    #[cfg(windows)]
+    return *INSTALLED.get_or_init(|| {
+        use windows_sys::Win32::System::SystemInformation::{GlobalMemoryStatusEx, MEMORYSTATUSEX};
+        let mut status: MEMORYSTATUSEX = unsafe { std::mem::zeroed() };
+        status.dwLength = std::mem::size_of::<MEMORYSTATUSEX>() as u32;
+        if unsafe { GlobalMemoryStatusEx(&mut status) } == 0 {
+            return None;
+        }
+        Some((status.ullTotalPhys / (1024 * 1024)) as u32)
+    });
+    #[cfg(not(windows))]
     *INSTALLED.get_or_init(|| {
         let output = std::process::Command::new("/usr/sbin/sysctl")
             .args(["-n", "hw.memsize"])

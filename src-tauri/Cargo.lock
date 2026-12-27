@@ -5361,6 +5361,7 @@ dependencies = [
  "tauri-plugin-window-state",
  "tokio",
  "whisper-rs",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]

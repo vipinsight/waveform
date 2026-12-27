@@ -27,9 +27,16 @@ pub const DATA_DIR: &str = if cfg!(feature = "dev-data") {
 };
 
 /// `~/Library/Application Support/Waveform`, or the dev build's own.
+#[cfg(not(windows))]
 pub fn waveform_home() -> Option<PathBuf> {
     std::env::var_os("HOME")
         .map(|home| Path::new(&home).join("Library/Application Support").join(DATA_DIR))
+}
+
+/// `%APPDATA%\Waveform`, or the dev build's own.
+#[cfg(windows)]
+pub fn waveform_home() -> Option<PathBuf> {
+    std::env::var_os("APPDATA").map(|appdata| Path::new(&appdata).join(DATA_DIR))
 }
 
 pub fn models_root() -> Option<PathBuf> {
@@ -167,8 +174,8 @@ pub fn find_nemo_speech() -> Option<PathBuf> {
         }
     }
     if let Ok(path) = std::env::var("PATH") {
-        for dir in path.split(':') {
-            let candidate = Path::new(dir).join("nemo-speech");
+        for dir in std::env::split_paths(&path) {
+            let candidate = dir.join("nemo-speech");
             if is_executable(&candidate) {
                 return Some(candidate);
             }
@@ -183,11 +190,18 @@ pub fn dir_has_contents(path: &Path) -> bool {
         .unwrap_or(false)
 }
 
+#[cfg(unix)]
 pub fn is_executable(path: &Path) -> bool {
     use std::os::unix::fs::PermissionsExt;
     std::fs::metadata(path)
         .map(|meta| meta.is_file() && meta.permissions().mode() & 0o111 != 0)
         .unwrap_or(false)
+}
+
+/// Windows has no execute bit: a file that exists is one it will try to run.
+#[cfg(not(unix))]
+pub fn is_executable(path: &Path) -> bool {
+    std::fs::metadata(path).map(|meta| meta.is_file()).unwrap_or(false)
 }
 
 #[cfg(test)]

@@ -6,6 +6,7 @@
 
 mod audio;
 mod download;
+#[cfg_attr(windows, path = "focus_windows.rs")]
 mod focus;
 mod gestures;
 mod hinglish;
@@ -13,6 +14,8 @@ mod history;
 mod install;
 mod logs;
 mod hotkey;
+#[cfg(windows)]
+pub mod hotkey_windows;
 pub mod diarize;
 pub mod diarize_eval;
 mod dev_reset;
@@ -24,6 +27,7 @@ mod meeting;
 mod meetings;
 mod mic;
 mod model_server;
+#[cfg_attr(windows, path = "panel_windows.rs")]
 mod panel;
 mod paths;
 mod resources;
@@ -55,7 +59,7 @@ use std::sync::{Arc, Mutex as StdMutex, OnceLock};
 use tauri::menu::{AboutMetadata, CheckMenuItem, Menu, MenuItem, PredefinedMenuItem, Submenu};
 use tauri::tray::TrayIconBuilder;
 use tauri::{
-    ActivationPolicy, Emitter, Manager, RunEvent, State, WebviewUrl, WebviewWindowBuilder,
+    Emitter, Manager, RunEvent, State, WebviewUrl, WebviewWindowBuilder,
     WindowEvent,
 };
 use tauri_plugin_opener::OpenerExt;
@@ -177,12 +181,28 @@ fn apply_theme(app: &tauri::AppHandle, theme: &str) {
     });
 }
 
+/// Shows or hides the Dock icon. Windows has no Dock: the taskbar button comes
+/// and goes with the window itself, so there is nothing to do there.
+fn set_dock_icon(app: &tauri::AppHandle, visible: bool) {
+    #[cfg(target_os = "macos")]
+    {
+        let policy = if visible {
+            tauri::ActivationPolicy::Regular
+        } else {
+            tauri::ActivationPolicy::Accessory
+        };
+        let _ = app.set_activation_policy(policy);
+    }
+    #[cfg(not(target_os = "macos"))]
+    let _ = (app, visible);
+}
+
 /// Brings the window back and restores the Dock icon with it.
 ///
 /// The Dock icon and the window are shown together: an app in the Dock whose
 /// icon does nothing when clicked is worse than one that is not there at all.
 fn present_main_window(app: &tauri::AppHandle) {
-    let _ = app.set_activation_policy(ActivationPolicy::Regular);
+    set_dock_icon(app, true);
     if let Some(window) = app.get_webview_window(MAIN_LABEL) {
         let _ = window.show();
         let _ = window.unminimize();
@@ -356,7 +376,7 @@ async fn update_settings(
     // Turning the setting off while the Dock icon is already hidden has to put
     // it back, or the change appears not to have applied until a restart.
     if !next.hide_dock_when_closed && previous.hide_dock_when_closed {
-        let _ = app.set_activation_policy(ActivationPolicy::Regular);
+        set_dock_icon(&app, true);
     }
 
     if next.polish_engine != previous.polish_engine
@@ -1004,9 +1024,12 @@ fn build_meeting_panel(app: &tauri::AppHandle) -> tauri::Result<tauri::WebviewWi
         MEETING_PANEL_LABEL,
         WebviewUrl::App("meeting-panel.html".into()),
     )
-    .title("Meeting transcript")
-    .title_bar_style(tauri::TitleBarStyle::Overlay)
-    .hidden_title(true)
+    .title("Meeting transcript");
+    #[cfg(target_os = "macos")]
+    let panel = panel
+        .title_bar_style(tauri::TitleBarStyle::Overlay)
+        .hidden_title(true);
+    let panel = panel
     .min_inner_size(MEETING_PANEL_MIN_WIDTH as f64, 360.0)
     .always_on_top(true)
     .skip_taskbar(true)
@@ -1469,7 +1492,14 @@ async fn open_privacy_settings(app: tauri::AppHandle, pane: String) -> Result<()
         "audio-capture" => "Privacy_AudioCapture",
         _ => return Ok(()),
     };
+    #[cfg(target_os = "macos")]
     let url = format!("x-apple.systempreferences:com.apple.preference.security?{anchor}");
+    // Windows gates only the microphone; the rest have no settings page.
+    #[cfg(windows)]
+    let url = {
+        let _ = anchor;
+        "ms-settings:privacy-microphone".to_string()
+    };
     let _ = app.opener().open_url(url, None::<&str>);
     Ok(())
 }
@@ -1960,7 +1990,7 @@ pub fn run() {
                             .hide_dock_when_closed
                             .load(Ordering::Relaxed);
                         if hide_dock {
-                            let _ = handle.set_activation_policy(ActivationPolicy::Accessory);
+                            set_dock_icon(&handle, false);
                         }
                     }
                 });
@@ -1972,16 +2002,25 @@ pub fn run() {
             let engine = models.clone();
             let handle = app.handle().clone();
             tauri::async_runtime::spawn(async move {
-                use tokio::signal::unix::{signal, SignalKind};
-                let Ok(mut terminate) = signal(SignalKind::terminate()) else {
-                    return;
-                };
-                let Ok(mut interrupt) = signal(SignalKind::interrupt()) else {
-                    return;
-                };
-                tokio::select! {
-                    _ = terminate.recv() => {}
-                    _ = interrupt.recv() => {}
+                #[cfg(unix)]
+                {
+                    use tokio::signal::unix::{signal, SignalKind};
+                    let Ok(mut terminate) = signal(SignalKind::terminate()) else {
+                        return;
+                    };
+                    let Ok(mut interrupt) = signal(SignalKind::interrupt()) else {
+                        return;
+                    };
+                    tokio::select! {
+                        _ = terminate.recv() => {}
+                        _ = interrupt.recv() => {}
+                    }
+                }
+                #[cfg(windows)]
+                {
+                    if tokio::signal::ctrl_c().await.is_err() {
+                        return;
+                    }
                 }
                 handle.state::<AppState>().dictation.stop_typing();
                 // Bounded, and then leave regardless. stop() takes the same
@@ -2007,7 +2046,7 @@ pub fn run() {
             if !started_at_login {
                 present_main_window(app.handle());
             } else if initial.hide_dock_when_closed && initial.menu_bar_icon {
-                app.set_activation_policy(ActivationPolicy::Accessory);
+                set_dock_icon(app.handle(), false);
             }
 
             Ok(())
