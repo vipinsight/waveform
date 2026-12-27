@@ -2168,6 +2168,7 @@ pub fn run() {
             // whether it is there now: dismissing a notice hides the HUD at
             // once, and the hidden HUD stops counting as hovered before the
             // reopen from that same click arrives.
+            #[cfg(target_os = "macos")]
             RunEvent::Reopen { .. } => {
                 let hovered_at = app
                     .state::<AppState>()
@@ -2790,6 +2791,8 @@ const TRAY_ICON_HEIGHT: f64 = 18.0;
 /// stays sharp on a Retina screen. Called after every icon change, which
 /// replaces the image with one at the library's size.
 fn size_tray_icon(tray: &tauri::tray::TrayIcon) {
+    #[cfg(not(target_os = "macos"))]
+    let _ = tray;
     #[cfg(target_os = "macos")]
     let _ = tray.with_inner_tray_icon(|inner| {
         use objc2::encode::{Encode, Encoding};
