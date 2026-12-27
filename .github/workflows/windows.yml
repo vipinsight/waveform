@@ -19,6 +19,8 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 60
     steps:
+      # Keep LF endings: tests match source text with \n.
+      - run: git config --global core.autocrlf false
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
