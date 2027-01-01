@@ -115,6 +115,7 @@ appears in `runtime_installed`, `catalog`, `start` and `transcribe`.
 | `whisper-cpp-*` (14 of them) | `WhisperCpp` | `InProcess` — linked in | `…/Waveform/models/whisper/<remote_id>` |
 | `parakeet-tdt-0.6b-v3` | `Nemo` | `Http` — subprocess serving HTTP | `…/Waveform/models/parakeet/<remote_id>` |
 | `qwen3-asr-0.6b` | `Qwen` | `Worker` — Python over NDJSON | `…/Waveform/models/qwen/hub/models--Qwen--Qwen3-ASR-0.6B/` |
+| `tinyasr-*` (4 packs) | `TinyAsr` | `TinyAsr` — linked in, CPU only | `…/Waveform/models/tinyasr/<remote_id>` plus the shared `silero_vad.onnx.gz` |
 
 For a Whisper entry `remote_id` is the GGML file's own name, which is all that
 engine needs, so it appears as both the weight path and the thing loaded.

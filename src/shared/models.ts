@@ -1,6 +1,7 @@
 /**
  * Every model the interface knows about, in the order the models page lists
- * them: Parakeet and Qwen first, then Whisper lightest-first within each group.
+ * them: Parakeet and Qwen first, then TinyASR's language packs, then Whisper
+ * lightest-first within each group.
  *
  * Whisper fills most of it because whisper.cpp is linked into the app, so each
  * size and quantization of it is a model the app can fetch by itself.
@@ -26,6 +27,36 @@ export const SPEECH_MODELS = [
     label: "Qwen3-ASR 0.6B",
     modelId: "Qwen/Qwen3-ASR-0.6B",
     engine: "qwen",
+  },
+  // TinyASR recognizes in exactly one language, from its pack's own list, so
+  // each pack says which languages it has. Auto-detect uses the first.
+  {
+    id: "tinyasr-en-ru-uk",
+    label: "TinyASR · English, Russian, Ukrainian",
+    modelId: "en-ru-uk.tzf.gz",
+    engine: "tinyasr",
+    languages: ["en", "ru", "uk"],
+  },
+  {
+    id: "tinyasr-en-es-it-pt",
+    label: "TinyASR · English, Spanish, Italian, Portuguese",
+    modelId: "en-es-it-pt.tzf.gz",
+    engine: "tinyasr",
+    languages: ["en", "es", "it", "pt"],
+  },
+  {
+    id: "tinyasr-fr-de",
+    label: "TinyASR · French, German",
+    modelId: "fr-de.tzf.gz",
+    engine: "tinyasr",
+    languages: ["fr", "de"],
+  },
+  {
+    id: "tinyasr-hi-mr-ur",
+    label: "TinyASR · Hindi, Marathi, Urdu",
+    modelId: "hi-mr-ur.tzf.gz",
+    engine: "tinyasr",
+    languages: ["hi", "mr", "ur"],
   },
   { id: "whisper-cpp-tiny", label: "Whisper Tiny", modelId: "ggml-tiny.bin", engine: "whisper-cpp" },
   { id: "whisper-cpp-base", label: "Whisper Base", modelId: "ggml-base.bin", engine: "whisper-cpp" },

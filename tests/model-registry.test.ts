@@ -8,14 +8,21 @@ import {
 } from "../src/shared/models";
 
 describe("speech model registry", () => {
-  it("offers every Whisper size, and Parakeet and Qwen3-ASR beside them", () => {
+  it("offers every Whisper size, and Parakeet, Qwen3-ASR and TinyASR beside them", () => {
     // whisper.cpp is linked into the app, so each of these is a model a fresh
     // install can have by pressing a row -- which is why there are so many of
     // them, and only two of everything else.
     const whisper = SPEECH_MODELS.filter(({ engine }) => engine === "whisper-cpp");
     expect(whisper).toHaveLength(14);
     expect(SPEECH_MODELS.filter(({ engine }) => engine !== "whisper-cpp").map(({ id }) => id))
-      .toEqual(["parakeet-tdt-0.6b-v3", "qwen3-asr-0.6b"]);
+      .toEqual([
+        "parakeet-tdt-0.6b-v3",
+        "qwen3-asr-0.6b",
+        "tinyasr-en-ru-uk",
+        "tinyasr-en-es-it-pt",
+        "tinyasr-fr-de",
+        "tinyasr-hi-mr-ur",
+      ]);
 
     // Each Whisper entry is one GGML weight file, and two entries naming the
     // same file would be two rows for one model.

@@ -33,6 +33,7 @@ mod settings;
 mod stats;
 mod store;
 mod summary;
+mod tinyasr;
 mod transcribe;
 mod updates;
 mod whisper_cpp;

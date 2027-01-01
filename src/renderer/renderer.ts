@@ -2380,13 +2380,15 @@ function renderLanguageSelect(): void {
   element.speechLanguage.value = settings.speechLanguage;
 
   const model = getSpeechModel(settings.modelId);
-  const heard = engineHearsLanguage(model.engine, settings.speechLanguage);
+  const packLanguages = "languages" in model ? model.languages : undefined;
+  const heard = engineHearsLanguage(model.engine, settings.speechLanguage, packLanguages);
+  const wanted = speechLanguageLabel(settings.speechLanguage);
   element.speechLanguageNote.hidden = heard;
   element.speechLanguageNote.textContent = heard
     ? ""
-    : `${model.label} only knows European languages. For ${speechLanguageLabel(
-        settings.speechLanguage,
-      )}, use Whisper Large v3 Turbo or Qwen3-ASR.`;
+    : packLanguages
+      ? `${model.label} only knows the languages in its name. For ${wanted}, use another TinyASR pack, Whisper Large v3 Turbo or Qwen3-ASR.`
+      : `${model.label} only knows European languages. For ${wanted}, use Whisper Large v3 Turbo or Qwen3-ASR.`;
 }
 
 function resolveSetupStep(id: string): void {
