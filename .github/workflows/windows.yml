@@ -42,7 +42,18 @@ jobs:
         run: pnpm test:ui
       # Unsigned: there is no Windows code-signing certificate yet, so
       # SmartScreen will warn on first launch.
+      # ggml would otherwise compile for whatever this runner's CPU has, which
+      # can include AVX-512 that most PCs (and Windows on Arm's x64 emulation)
+      # lack, and then crash on the first transcription. Pin a fixed AVX2
+      # baseline instead, the same for the whisper.cpp and llama.cpp copies.
       - name: Build the installer
+        env:
+          GGML_NATIVE: "OFF"
+          GGML_AVX: "ON"
+          GGML_AVX2: "ON"
+          GGML_FMA: "ON"
+          GGML_F16C: "ON"
+          GGML_AVX512: "OFF"
         run: pnpm tauri build --bundles nsis --features dist
       - uses: actions/upload-artifact@v4
         with:
