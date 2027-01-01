@@ -3,6 +3,12 @@
 A free ASR tool for macOS, running open-source speech models on your own
 machine.
 
+**Light enough for a low-memory Mac.** The default speech model, TinyASR, is
+a 33 MB download and peaks at about 200 MB of memory while it transcribes:
+roughly a quarter of what Parakeet or Whisper Large v3 Turbo need. Dictation
+no longer has to compete with your browser for RAM.
+[Measured figures](#lighter-default-speech-model).
+
 <p align="center">
   <img src="docs/screenshots/demo.gif" width="600" alt="Holding the shortcut, speaking, and the words being typed into a chat box in another app">
 </p>
@@ -72,17 +78,20 @@ New installs now start on TinyASR's English pack (English, Russian,
 Ukrainian), or on its Hindi pack (Hindi, Marathi, Urdu) when the speech
 language is Hindi. It uses far less memory than the earlier defaults:
 
-| Default | Model | Peak memory |
-| --- | --- | --- |
-| Now | TinyASR · English, Russian, Ukrainian | 114 MB |
-| Before | Parakeet 0.6B (`nemo-speech`, Metal) | 783 MB |
-| Before Parakeet | Whisper Large v3 Turbo · Q5 (whisper.cpp, Metal) | 707 MB |
+| Default | Model | Short phrase (2.8 s) | Long piece (25 s) |
+| --- | --- | --- | --- |
+| Now | TinyASR · English, Russian, Ukrainian | 114 MB | 202 MB |
+| Before | Parakeet 0.6B (`nemo-speech`, Metal) | 783 MB | 795 MB |
+| Before Parakeet | Whisper Large v3 Turbo · Q5 (whisper.cpp, Metal) | 707 MB | 709 MB |
 
-Each figure is the peak memory footprint of one process that loaded the
-model and transcribed one 2.8-second dictation, on an M1 Pro with 16 GB
-running macOS 27.3. TinyASR and Whisper were measured with `/usr/bin/time -l`
-and Parakeet's `nemo-speech serve` with `footprint`. Longer recordings use more
-memory, and the app adds its own interface on top.
+Each figure is the peak memory footprint of one process that loaded the model
+and transcribed one clip, on an M1 Pro with 16 GB running macOS 27.3: a
+2.8-second dictation, and 25 seconds of an AMI meeting recording. 25 seconds
+is the longest piece the app hands an engine at once; dictation is cut at 15 s
+and meetings at 25 s. TinyASR and Whisper were measured with `/usr/bin/time -l`,
+Parakeet's `nemo-speech serve` with `footprint`. This is the speech model
+alone: the app's own window, and AI Polish when it runs a local model, add
+their own memory on top.
 
 Existing installs keep the model they already have. The new default applies to
 new installs, and to anyone who never finished setup. Hinglish still needs
