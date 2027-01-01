@@ -28,6 +28,9 @@ pub fn weights_path(file: &str) -> Option<PathBuf> {
 
 /// Loads a model. Blocking and slow enough to belong on a worker thread.
 pub fn load(file: &str) -> Result<WhisperContext, String> {
+    if let Some(reason) = ggml_cpu_unsupported() {
+        return Err(reason);
+    }
     let path = weights_path(file).ok_or("Could not work out where Whisper's weights live.")?;
     if !path.is_file() {
         return Err(format!(
@@ -495,4 +498,36 @@ mod tests {
         bytes[22] = 2;
         assert!(decode_wav(&bytes).is_err());
     }
+}
+
+/// Why this CPU cannot run ggml, the engine under Whisper and the polish model.
+///
+/// The Windows build compiles ggml for AVX2, FMA and F16C (see
+/// .github/workflows/windows.yml), and ggml has no fallback inside one build:
+/// on a CPU without them the first matrix multiply is an illegal instruction
+/// and the whole app dies. Old PCs lack them, and so do some virtual machines,
+/// which hide AVX from their guests. Asked before loading, it is a message
+/// instead. TinyASR is plain Rust and needs none of it.
+pub fn ggml_cpu_unsupported() -> Option<String> {
+    #[cfg(all(windows, target_arch = "x86_64"))]
+    {
+        let missing: Vec<&str> = [
+            ("AVX2", std::arch::is_x86_feature_detected!("avx2")),
+            ("FMA", std::arch::is_x86_feature_detected!("fma")),
+            ("F16C", std::arch::is_x86_feature_detected!("f16c")),
+        ]
+        .into_iter()
+        .filter(|(_, present)| !present)
+        .map(|(name, _)| name)
+        .collect();
+        if !missing.is_empty() {
+            return Some(format!(
+                "This PC's processor does not offer {}, which this model needs. \
+                 Choose a TinyASR model in Models instead. In a virtual machine, \
+                 turning off Hyper-V or Memory Integrity on the host can make it available.",
+                missing.join(", ")
+            ));
+        }
+    }
+    None
 }

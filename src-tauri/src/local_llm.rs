@@ -416,6 +416,9 @@ fn backend() -> Result<&'static LlamaBackend, String> {
     static BACKEND: OnceLock<Result<LlamaBackend, String>> = OnceLock::new();
     BACKEND
         .get_or_init(|| {
+            if let Some(reason) = crate::whisper_cpp::ggml_cpu_unsupported() {
+                return Err(reason);
+            }
             // llama.cpp writes a page of device information to stderr on load.
             // A dictation app has no terminal to write it to.
             send_logs_to_tracing(LogOptions::default().with_logs_enabled(false));
