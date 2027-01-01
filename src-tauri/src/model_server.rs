@@ -540,7 +540,7 @@ pub const MODELS: &[ModelDefinition] = &[
 /// and one of the two models it fetches on a first run, so a skipped wizard
 /// still lands on weights that are likely already on the disk. A stored
 /// `modelId` always wins, so existing settings files keep their model.
-pub const DEFAULT_MODEL_ID: &str = "parakeet-tdt-0.6b-v3";
+pub const DEFAULT_MODEL_ID: &str = "tinyasr-en-ru-uk";
 
 /// Everything that differs between the two Python engines.
 ///

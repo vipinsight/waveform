@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import {
   DEFAULT_SPEECH_MODEL_ID,
   SPEECH_MODELS,
+  defaultSpeechModelFor,
   getSpeechModel,
   isSpeechModelId,
 } from "../src/shared/models";
@@ -38,10 +39,16 @@ describe("speech model registry", () => {
     expect(getSpeechModel("whisper-cpp-small").engine).toBe("whisper-cpp");
   });
 
-  it("defaults to Parakeet, the model the setup wizard recommends", () => {
+  it("defaults to the English TinyASR pack, and Hindi to the Hindi one", () => {
     // Named rather than positional: the list is ordered for the models page to
     // read, not by recommendation.
-    expect(DEFAULT_SPEECH_MODEL_ID).toBe("parakeet-tdt-0.6b-v3");
+    expect(DEFAULT_SPEECH_MODEL_ID).toBe("tinyasr-en-ru-uk");
+    expect(defaultSpeechModelFor("en")).toBe(DEFAULT_SPEECH_MODEL_ID);
+    expect(defaultSpeechModelFor("")).toBe(DEFAULT_SPEECH_MODEL_ID);
+    expect(defaultSpeechModelFor("hi")).toBe("tinyasr-hi-mr-ur");
+    // No pack has English and Hindi together; the ladder chooses.
+    expect(defaultSpeechModelFor("hinglish")).toBeNull();
+    expect(defaultSpeechModelFor("fr")).toBeNull();
     expect(isSpeechModelId(DEFAULT_SPEECH_MODEL_ID)).toBe(true);
   });
 

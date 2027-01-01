@@ -23,6 +23,7 @@ import {
   type HotkeyBindingId,
 } from "../shared/hotkeys";
 import {
+  defaultSpeechModelFor,
   getSpeechModel,
   isSpeechModelId,
   type SpeechModelId,
@@ -33,6 +34,7 @@ import {
   engineHearsLanguage,
   isSpeechLanguage,
   speechLanguageLabel,
+  type SpeechLanguageCode,
 } from "../shared/languages";
 import { microphoneDevices } from "../shared/microphones";
 import { installContextMenu, onRowContextMenu } from "./context-menu";
@@ -640,7 +642,7 @@ function wireEvents(): void {
 
   element.speechLanguage.addEventListener("change", () => {
     const value = element.speechLanguage.value;
-    if (isSpeechLanguage(value)) void patchSettings({ speechLanguage: value });
+    if (isSpeechLanguage(value)) void changeSpeechLanguage(value);
   });
   element.microphoneSelect.addEventListener("change", () => {
     const id = element.microphoneSelect.value;
@@ -3700,8 +3702,28 @@ function openWizard(): void {
 }
 
 /**
+ * Sets the speech language, and follows it with the default TinyASR pack.
+ *
+ * Only for someone still on the default pack for the language they had: going
+ * from English to Hindi on the English pack moves to the Hindi pack, and back.
+ * A model somebody picked themselves stays, whatever the language.
+ */
+async function changeSpeechLanguage(language: SpeechLanguageCode): Promise<void> {
+  const onDefault = settings.modelId === defaultSpeechModelFor(settings.speechLanguage);
+  const next = defaultSpeechModelFor(language);
+  if (!onDefault || next === null || next === settings.modelId) {
+    await patchSettings({ speechLanguage: language });
+    return;
+  }
+  await patchSettings({ speechLanguage: language, modelId: next });
+  await refreshModelInstalled();
+  if (!modelInstalled) await downloadModel(next).catch(() => {});
+}
+
+/**
  * Selects the speech model and starts fetching it, before anything is asked.
  *
+ * The TinyASR pack for the speech language, where there is one. Otherwise
  * Parakeet, unless this Mac cannot hold it, in which case `chooseModel` steps
  * down to the most accurate one that fits. Only from the factory default: a
  * model somebody picked in Settings before reopening this is their answer.
@@ -3712,10 +3734,15 @@ function openWizard(): void {
  */
 async function startDefaultSpeechModel(): Promise<void> {
   if (settings.modelId === DEFAULT_SETTINGS.modelId) {
-    const catalog = await host().getModelCatalog().catch(() => []);
-    const fits = new Map(catalog.map((model) => [model.id, model.fit]));
-    const choice = chooseModel(DEFAULT_LADDER_INDEX, (id) => fits.get(id) ?? null);
-    if (choice.id !== settings.modelId) await patchSettings({ modelId: choice.id });
+    const pack = defaultSpeechModelFor(settings.speechLanguage);
+    if (pack) {
+      if (pack !== settings.modelId) await patchSettings({ modelId: pack });
+    } else {
+      const catalog = await host().getModelCatalog().catch(() => []);
+      const fits = new Map(catalog.map((model) => [model.id, model.fit]));
+      const choice = chooseModel(DEFAULT_LADDER_INDEX, (id) => fits.get(id) ?? null);
+      if (choice.id !== settings.modelId) await patchSettings({ modelId: choice.id });
+    }
   }
   await refreshModelInstalled();
   if (!modelInstalled) await downloadModel(settings.modelId).catch(() => {});
