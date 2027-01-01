@@ -37,10 +37,12 @@ mod settings;
 mod stats;
 mod store;
 mod summary;
-mod tinyasr;
+#[doc(hidden)]
+pub mod tinyasr;
 mod transcribe;
 mod updates;
-mod whisper_cpp;
+#[doc(hidden)]
+pub mod whisper_cpp;
 
 use dictation::{Dictation, DictationPhrase, DictationStatus, HotkeyStatus, Notice};
 use dictionary::{DictionaryStore, Suggestion, Term};
@@ -1790,7 +1792,41 @@ fn position_on_active_display(overlay: &tauri::WebviewWindow, placement: &str) {
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
+/// `crash.log` beside the settings: the one place a failure that ends the
+/// process can still be read afterwards. Holds panics and crash-guard notes
+/// only -- messages and source locations, never anything that was dictated.
+fn crash_log_path() -> Option<PathBuf> {
+    paths::waveform_home().map(|home| home.join("crash.log"))
+}
+
+fn write_crash_note(note: &str) {
+    use std::io::Write;
+    let Some(path) = crash_log_path() else { return };
+    if let Some(parent) = path.parent() {
+        let _ = std::fs::create_dir_all(parent);
+    }
+    if let Ok(mut file) = std::fs::OpenOptions::new().create(true).append(true).open(&path) {
+        let _ = writeln!(file, "[{}] v{} {note}", unix_millis(), env!("CARGO_PKG_VERSION"));
+    }
+}
+
+/// Records every panic before the default handler runs. A panic on the main
+/// thread aborts the app with nothing on screen, and on Windows there is no
+/// terminal to have printed it to.
+fn install_panic_log() {
+    let default = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |info| {
+        let thread = std::thread::current();
+        write_crash_note(&format!(
+            "panic on thread {}: {info}",
+            thread.name().unwrap_or("unnamed")
+        ));
+        default(info);
+    }));
+}
+
 pub fn run() {
+    install_panic_log();
     let started_at_login = std::env::args_os().any(|arg| arg == AUTOSTART_ARG);
     tauri::Builder::default()
         .plugin(tauri_plugin_global_shortcut::Builder::new().build())
@@ -2121,9 +2157,21 @@ pub fn run() {
 
             // Load the engine at launch so the first dictation is not the thing
             // that waits for it.
-            tauri::async_runtime::spawn(async move {
-                let _ = models.select(&selected).await;
-            });
+            //
+            // Not if the last load took the app down with it: that would make
+            // every launch crash the same way. The model then loads on first
+            // use instead, where a second failure is at least tied to a key
+            // press and not to opening the app.
+            if let Some(model_id) = model_server::load_crashed_last_time() {
+                eprintln!("{model_id} did not finish loading last time; not loading it at launch");
+                write_crash_note(&format!(
+                    "{model_id} did not finish loading last time; skipped loading it at launch"
+                ));
+            } else {
+                tauri::async_runtime::spawn(async move {
+                    let _ = models.select(&selected).await;
+                });
+            }
 
             if !started_at_login {
                 present_main_window(app.handle());
