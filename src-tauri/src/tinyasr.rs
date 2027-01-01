@@ -71,15 +71,16 @@ fn threads() -> usize {
         .clamp(1, 8)
 }
 
-/// The language to recognize in.
+/// The languages to recognize among.
 ///
-/// TinyASR takes exactly one, from the pack's own list. The setting's language
-/// is used when the pack has it; otherwise -- auto-detect, or a language this
-/// pack does not cover -- the pack's first language, which is the one it is
-/// named after.
-pub fn pick_language(models: &::tinyasr::Models, setting: &str) -> String {
-    let langs = models.langs();
+/// The setting's language when the pack has it. Otherwise -- auto-detect, or a
+/// language this pack does not cover -- none, which lets the recognizer pick
+/// among all of the pack's languages for each piece.
+pub fn pick_languages(models: &::tinyasr::Models, setting: &str) -> Vec<String> {
     let wanted = setting.trim();
+    if wanted.is_empty() {
+        return Vec::new();
+    }
     let matches = |code: &str| {
         code.eq_ignore_ascii_case(wanted)
             || code
@@ -87,34 +88,27 @@ pub fn pick_language(models: &::tinyasr::Models, setting: &str) -> String {
                 .next()
                 .is_some_and(|base| base.eq_ignore_ascii_case(wanted))
     };
-    if !wanted.is_empty() {
-        if let Some(code) = langs.iter().find(|code| matches(code)) {
-            return code.to_string();
-        }
-    }
-    langs.first().map(|code| code.to_string()).unwrap_or_default()
+    models
+        .langs()
+        .into_iter()
+        .filter(|code| matches(code))
+        .map(str::to_string)
+        .collect()
 }
 
-/// One phrase, as a finished recording.
+/// One phrase, as a finished recording. `audio` is 16 kHz mono.
 ///
-/// `audio` is 16 kHz mono. `prompt` is the same text whisper.cpp is primed
-/// with; TinyASR takes it as context and biases towards the rare words in it,
-/// filtering out the common ones itself, so the user's dictionary terms get a
-/// lift and the carried context does no harm.
+/// The published crate takes no prompt, so the dictionary only acts on the
+/// words that come back, as it does for Parakeet.
 pub fn transcribe(
     models: &::tinyasr::Models,
     audio: &[f32],
     language: &str,
-    prompt: &str,
 ) -> Result<String, String> {
-    let language = pick_language(models, language);
-    let mut transcription =
-        ::tinyasr::Transcription::new(models, &language, ::tinyasr::DEFAULT_BEAM)?;
-    if !prompt.trim().is_empty() {
-        transcription.set_context(&[(prompt, 1.0)], 0.0);
-    }
-    transcription.push(audio);
-    transcription.finish();
+    let langs = pick_languages(models, language);
+    let langs: Vec<&str> = langs.iter().map(String::as_str).collect();
+    let transcription =
+        ::tinyasr::Transcription::new(models, audio, &langs, ::tinyasr::DEFAULT_BEAM);
     let mut text = String::new();
     for piece in transcription {
         append_words(&mut text, &piece);

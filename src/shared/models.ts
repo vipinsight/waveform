@@ -28,8 +28,8 @@ export const SPEECH_MODELS = [
     modelId: "Qwen/Qwen3-ASR-0.6B",
     engine: "qwen",
   },
-  // TinyASR recognizes in exactly one language, from its pack's own list, so
-  // each pack says which languages it has. Auto-detect uses the first.
+  // A TinyASR pack hears only its own few languages, so each says which.
+  // Auto-detect picks among them.
   {
     id: "tinyasr-en-ru-uk",
     label: "TinyASR · English, Russian, Ukrainian",

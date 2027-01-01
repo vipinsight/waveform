@@ -336,7 +336,7 @@ pub const MODELS: &[ModelDefinition] = &[
         file: "en-ru-uk.tzf.gz",
         bytes: 33_400_935,
         sha256: "5215d4e6c90b9c119f1267862d83833ba5b6ea9c28c5df4ebefe4265e26f2f53",
-        detail: "Telegram's 33 MB model, on the CPU. Auto-detect means English.",
+        detail: "Telegram's 33 MB model, on the CPU.",
     },
     tinyasr! {
         id: "tinyasr-en-es-it-pt",
@@ -344,7 +344,7 @@ pub const MODELS: &[ModelDefinition] = &[
         file: "en-es-it-pt.tzf.gz",
         bytes: 32_201_841,
         sha256: "7f2dcfcf16abd076769291aff538afa48ae08697c1ec69b90c7b9896f28b2e20",
-        detail: "Telegram's 32 MB model, on the CPU. Auto-detect means English.",
+        detail: "Telegram's 32 MB model, on the CPU.",
     },
     tinyasr! {
         id: "tinyasr-fr-de",
@@ -352,7 +352,7 @@ pub const MODELS: &[ModelDefinition] = &[
         file: "fr-de.tzf.gz",
         bytes: 32_274_593,
         sha256: "bad824503ae2250abab9004e36e863746e540209e01200a2294314e185a6b226",
-        detail: "Telegram's 32 MB model, on the CPU. Auto-detect means French.",
+        detail: "Telegram's 32 MB model, on the CPU.",
     },
     tinyasr! {
         id: "tinyasr-hi-mr-ur",
@@ -360,7 +360,7 @@ pub const MODELS: &[ModelDefinition] = &[
         file: "hi-mr-ur.tzf.gz",
         bytes: 31_845_582,
         sha256: "e3e961db0dfb0fc7508b70015280a1e7aae97d5a458840ca08b7d475e59a94ed",
-        detail: "Telegram's 32 MB model, on the CPU. Auto-detect means Hindi.",
+        detail: "Telegram's 32 MB model, on the CPU.",
     },
     whisper! {
         id: "whisper-cpp-tiny",
@@ -928,7 +928,7 @@ impl ModelServer {
             Runtime::Http => self.transcribe_parakeet(wav, language).await,
             Runtime::Worker(spec) => self.transcribe_worker(spec, wav, language, prompt).await,
             Runtime::InProcess => self.transcribe_whisper_cpp(wav, language, prompt).await,
-            Runtime::TinyAsr => self.transcribe_tinyasr(wav, language, prompt).await,
+            Runtime::TinyAsr => self.transcribe_tinyasr(wav, language).await,
         }
     }
 
@@ -1002,7 +1002,6 @@ impl ModelServer {
         &self,
         wav: Vec<u8>,
         language: &str,
-        prompt: &str,
     ) -> Result<String, String> {
         let models = self
             .tinyasr
@@ -1011,10 +1010,9 @@ impl ModelServer {
             .clone()
             .ok_or("TinyASR is not loaded.")?;
         let language = language.to_string();
-        let prompt = prompt.to_string();
         tokio::task::spawn_blocking(move || {
             let audio = crate::whisper_cpp::decode_wav_at(&wav, crate::tinyasr::SAMPLE_RATE)?;
-            crate::tinyasr::transcribe(&models, &audio, &language, &prompt)
+            crate::tinyasr::transcribe(&models, &audio, &language)
         })
         .await
         .map_err(|error| format!("Transcription panicked: {error}"))?
