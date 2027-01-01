@@ -427,6 +427,8 @@ async function bootstrap(): Promise<void> {
   // and the catalogue -- and opening on a guess at any of them would show the
   // wrong page and then correct itself, which reads as a glitch.
   maybeOpenWizard();
+  // After the wizard, so a page the menu bar asked for lands on top of it.
+  void host().mainWindowReady().catch(() => {});
 }
 
 function wireEvents(): void {

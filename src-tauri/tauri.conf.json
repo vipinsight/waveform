@@ -14,6 +14,7 @@
     "windows": [
       {
         "label": "main",
+        "create": false,
         "title": "Waveform",
         "visible": false,
         "url": "index.html",
