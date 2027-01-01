@@ -2914,6 +2914,11 @@ fn size_tray_icon(tray: &tauri::tray::TrayIcon) {
 /// The dot is part of the template image, so macOS draws it in the same ink
 /// as the bars: news, the way other menu bar apps show it, not an alarm.
 fn tray_icon() -> tauri::Result<tauri::image::Image<'static>> {
+    // Windows draws tray icons as they are, with no template recolouring, so
+    // the black bars would vanish on a dark taskbar. The app icon reads on both.
+    #[cfg(windows)]
+    let bytes: &'static [u8] = include_bytes!("../../icons/tray-icon-windows.png");
+    #[cfg(not(windows))]
     let bytes: &'static [u8] = if updates::available().is_some() {
         include_bytes!("../../icons/tray-icon-update.png")
     } else {
