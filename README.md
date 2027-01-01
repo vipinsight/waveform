@@ -21,7 +21,8 @@ engines. No account or subscription is required.
 - **Local transcription:** whisper.cpp is linked into the app, so every Whisper
   size downloads and runs with nothing else installed. Parakeet and Qwen3-ASR
   install from the Models page the same way (Qwen needs Python 3 on the Mac).
-  Telegram's TinyASR is there too: 30-odd MB language packs that run on the CPU.
+  New installs start on Telegram's TinyASR, a 32–35 MB language pack that runs
+  on the CPU; see [Lighter default speech model](#lighter-default-speech-model).
 - **Dictation controls:** hold to speak, double-tap to lock, and Escape to cancel.
 - **Menu bar and Wave Bar:** keep dictation available while working in other apps.
 - **Optional AI Polish:** tidy dictated or selected text with a small model
@@ -64,6 +65,28 @@ Speech and polish both run on the Mac: the speech model and a downloaded Qwen3
 polish model are local files, run in the app. Only choosing OpenRouter for AI
 Polish sends anything off the Mac, and then it is text, never audio. Model
 downloads and update checks also use the network; see [Privacy](#privacy).
+
+## Lighter default speech model
+
+New installs now start on TinyASR's English pack (English, Russian,
+Ukrainian), or on its Hindi pack (Hindi, Marathi, Urdu) when the speech
+language is Hindi. It uses far less memory than the earlier defaults:
+
+| Default | Model | Peak memory |
+| --- | --- | --- |
+| Now | TinyASR · English, Russian, Ukrainian | 114 MB |
+| Before | Parakeet 0.6B (`nemo-speech`, Metal) | 783 MB |
+| Before Parakeet | Whisper Large v3 Turbo · Q5 (whisper.cpp, Metal) | 707 MB |
+
+Each figure is the peak memory footprint of one process that loaded the
+model and transcribed one 2.8-second dictation, on an M1 Pro with 16 GB
+running macOS 27.3. TinyASR and Whisper were measured with `/usr/bin/time -l`
+and Parakeet's `nemo-speech serve` with `footprint`. Longer recordings use more
+memory, and the app adds its own interface on top.
+
+Existing installs keep the model they already have. The new default applies to
+new installs, and to anyone who never finished setup. Hinglish still needs
+Whisper or Qwen3-ASR, because no TinyASR pack has English and Hindi together.
 
 ## A few things worth knowing
 
