@@ -58,6 +58,28 @@ jobs:
           GGML_F16C: "ON"
           GGML_AVX512: "OFF"
         run: pnpm tauri build --bundles nsis --features dist
+      # The installer building says nothing about whether the engines run.
+      # Load each one and put audio through it, on this machine's Windows.
+      - name: Speech engines run
+        shell: bash
+        env:
+          GGML_NATIVE: "OFF"
+          GGML_AVX: "ON"
+          GGML_AVX2: "ON"
+          GGML_FMA: "ON"
+          GGML_F16C: "ON"
+          GGML_AVX512: "OFF"
+          WAVEFORM_TINYASR_DIR: ${{ runner.temp }}/tinyasr
+          WAVEFORM_WHISPER_CPP_DIR: ${{ runner.temp }}/whisper
+        run: |
+          mkdir -p "$WAVEFORM_TINYASR_DIR" "$WAVEFORM_WHISPER_CPP_DIR"
+          base=https://huggingface.co/TelegramMessenger/TinyASR/resolve/main/models
+          curl -fsSL -o "$WAVEFORM_TINYASR_DIR/en-ru-uk.tzf.gz" "$base/en-ru-uk.tzf.gz"
+          curl -fsSL -o "$WAVEFORM_TINYASR_DIR/silero_vad.onnx.gz" "$base/silero_vad.onnx.gz"
+          curl -fsSL -o "$WAVEFORM_WHISPER_CPP_DIR/ggml-tiny.en.bin" \
+            https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-tiny.en.bin
+          cargo run --release --features dist --manifest-path src-tauri/Cargo.toml \
+            --example engine_smoke -- en-ru-uk.tzf.gz ggml-tiny.en.bin
       - uses: actions/upload-artifact@v4
         with:
           name: waveform-windows-installer
