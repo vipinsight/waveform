@@ -554,6 +554,12 @@ export interface DesktopApi {
   onOpenMicrophoneSettings(listener: () => void): () => void;
   onOpenModelSettings(listener: () => void): () => void;
   onOpenShortcutSettings(listener: () => void): () => void;
+  /**
+   * The window's listeners are up. The window is built fresh each time it is
+   * opened, so a page asked for while it loaded (settings, meetings) is sent
+   * only after this.
+   */
+  mainWindowReady(): Promise<void>;
   getAppVersion(): Promise<string>;
   /** Dock and window name: "Waveform" in a release, "Waveform Dev" from `pnpm app`. */
   getAppName(): Promise<string>;

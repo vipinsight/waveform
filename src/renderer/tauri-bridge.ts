@@ -270,6 +270,7 @@ const api: DesktopApi = {
   onOpenModelSettings: (listener) => subscribe<void>("open-model-settings", listener),
   onOpenShortcutSettings: (listener) =>
     subscribe<void>("open-shortcut-settings", listener),
+  mainWindowReady: () => invoke<void>("main_window_ready"),
   getAppVersion: () => invoke<string>("app_version"),
   getAppName: () => invoke<string>("app_name"),
   isDevBuild: () => invoke<boolean>("is_dev_build"),
