@@ -143,6 +143,9 @@ pub struct AppState {
     main_window_ready: AtomicBool,
     /// A page the window was asked to open while it was still loading.
     main_window_pending: StdMutex<Option<(&'static str, serde_json::Value)>>,
+    /// Where the main window was, and how big, when it was last closed, so a
+    /// rebuilt window comes back in the same place. Forgotten on quit.
+    main_window_frame: StdMutex<Option<(tauri::PhysicalPosition<i32>, tauri::PhysicalSize<u32>)>>,
     /// WebKit enumerates input devices; the tray uses this cached list when
     /// Waveform's main window is closed.
     microphones: StdMutex<Vec<MicrophoneDevice>>,
@@ -240,6 +243,17 @@ fn build_main_window(app: &tauri::AppHandle) -> tauri::Result<tauri::WebviewWind
     let window = WebviewWindowBuilder::from_config(app, &config)?
         .title(app_display_name())
         .build()?;
+    // Before it is shown (the config builds it hidden), so it never jumps.
+    let frame = app
+        .state::<AppState>()
+        .main_window_frame
+        .lock()
+        .ok()
+        .and_then(|frame| *frame);
+    if let Some((position, size)) = frame {
+        let _ = window.set_size(size);
+        let _ = window.set_position(position);
+    }
 
     // Closing destroys the window and its web process; the next
     // `present_main_window` builds a fresh one. The app itself stays: the HUD
@@ -249,6 +263,13 @@ fn build_main_window(app: &tauri::AppHandle) -> tauri::Result<tauri::WebviewWind
         if let WindowEvent::CloseRequested { .. } = event {
             let state = handle.state::<AppState>();
             state.main_window_ready.store(false, Ordering::SeqCst);
+            if let Some(window) = handle.get_webview_window(MAIN_LABEL) {
+                if let (Ok(position), Ok(size)) = (window.outer_position(), window.inner_size()) {
+                    if let Ok(mut frame) = state.main_window_frame.lock() {
+                        *frame = Some((position, size));
+                    }
+                }
+            }
             if state.hide_dock_when_closed.load(Ordering::Relaxed) {
                 let _ = handle.set_activation_policy(ActivationPolicy::Accessory);
             }
@@ -1997,6 +2018,7 @@ pub fn run() {
                 hide_dock_when_closed: AtomicBool::new(initial.hide_dock_when_closed),
                 main_window_ready: AtomicBool::new(false),
                 main_window_pending: StdMutex::new(None),
+                main_window_frame: StdMutex::new(None),
                 microphones: StdMutex::new(Vec::new()),
                 overlay_hovered_at: AtomicU64::new(0),
                 overlay_hit_region: StdMutex::new(None),
