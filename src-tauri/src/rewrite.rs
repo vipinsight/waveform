@@ -762,6 +762,7 @@ pub(crate) fn describe_failure(status: u16, body: &str) -> String {
 ///
 /// Shelling out avoids adding a native keychain dependency for three calls, and
 /// keeps the secret out of any file this app writes.
+#[cfg(not(windows))]
 mod keychain {
     use super::{ACCOUNT, SERVICE};
     use std::process::{Command, Stdio};
@@ -809,6 +810,63 @@ mod keychain {
             .stdout(Stdio::null())
             .stderr(Stdio::null())
             .status();
+    }
+}
+
+/// Windows Credential Manager, the counterpart of the macOS keychain: the key
+/// stays out of every file this app writes.
+#[cfg(windows)]
+mod keychain {
+    use super::{ACCOUNT, SERVICE};
+    use windows_sys::Win32::Security::Credentials::{
+        CredDeleteW, CredFree, CredReadW, CredWriteW, CREDENTIALW, CRED_PERSIST_LOCAL_MACHINE,
+        CRED_TYPE_GENERIC,
+    };
+
+    fn wide(text: &str) -> Vec<u16> {
+        text.encode_utf16().chain(std::iter::once(0)).collect()
+    }
+
+    fn target() -> Vec<u16> {
+        wide(&format!("{SERVICE}/{ACCOUNT}"))
+    }
+
+    pub fn read() -> Option<String> {
+        let target = target();
+        let mut credential: *mut CREDENTIALW = std::ptr::null_mut();
+        unsafe {
+            if CredReadW(target.as_ptr(), CRED_TYPE_GENERIC, 0, &mut credential) == 0 {
+                return None;
+            }
+            let blob = std::slice::from_raw_parts(
+                (*credential).CredentialBlob,
+                (*credential).CredentialBlobSize as usize,
+            );
+            let key = String::from_utf8_lossy(blob).trim().to_string();
+            CredFree(credential as *const _);
+            (!key.is_empty()).then_some(key)
+        }
+    }
+
+    pub fn write(key: &str) -> bool {
+        let mut target = target();
+        let mut user = wide(ACCOUNT);
+        let mut blob = key.as_bytes().to_vec();
+        let mut credential: CREDENTIALW = unsafe { std::mem::zeroed() };
+        credential.Type = CRED_TYPE_GENERIC;
+        credential.TargetName = target.as_mut_ptr();
+        credential.UserName = user.as_mut_ptr();
+        credential.CredentialBlob = blob.as_mut_ptr();
+        credential.CredentialBlobSize = blob.len() as u32;
+        credential.Persist = CRED_PERSIST_LOCAL_MACHINE;
+        unsafe { CredWriteW(&credential, 0) != 0 }
+    }
+
+    pub fn delete() {
+        let target = target();
+        unsafe {
+            CredDeleteW(target.as_ptr(), CRED_TYPE_GENERIC, 0);
+        }
     }
 }
 

@@ -37,8 +37,6 @@ tauri-plugin-opener = "2"
 percent-encoding = "2"
 tauri-plugin-window-state = "2"
 tauri-plugin-autostart = "2"
-# Reaches AppKit directly to make the HUD a non-activating panel; see panel.rs.
-objc2 = "0.6"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 base64 = "0.23"
@@ -51,18 +49,10 @@ tokio = { version = "1", features = ["fs", "process", "io-util", "time", "sync",
 cpal = "0.18"
 # FFTs for the meeting mixdown's echo canceller; see echo.rs.
 realfft = "3"
-# whisper.cpp, linked in rather than run as a subprocess. The metal feature
-# also embeds the GGML Metal library into the binary, so a bundled .app has no
-# shader file to lose.
-whisper-rs = { version = "0.16", default-features = false, features = ["metal"] }
-# llama.cpp, linked in beside whisper.cpp and for the same reason: the local
-# polish model is then one file the app can fetch, with no runtime to install.
-# Both crates vendor ggml; they share one Metal build in the final binary.
 # Telegram's TinyASR: small INT4 language packs, CPU only, no dependencies.
 # Its packs arrive gzipped; flate2 unpacks them at load.
 tinyasr = "0.1"
 flate2 = "1"
-llama-cpp-2 = { version = "0.1.161", default-features = false, features = ["metal"] }
 # llama.cpp hands back tokens, not characters, and a multi-byte character can
 # arrive split across two of them. This is the decoder its own API takes.
 encoding_rs = "0.8"
@@ -70,6 +60,38 @@ tauri-plugin-updater = "2"
 rusqlite = { version = "0.43", features = ["bundled"] }
 # Double Metaphone, for the dictionary's "sounds like a term" correction.
 rphonetic = "4.0.2"
+
+# GPU backends differ by platform. On macOS both engines use Metal, which also
+# embeds the GGML Metal library into the binary, so a bundled .app has no
+# shader file to lose. Elsewhere they start on the CPU.
+#
+# whisper.cpp and llama.cpp are linked in rather than run as subprocesses: the
+# local speech and polish models are then files the app can fetch, with no
+# runtime to install. Both crates vendor ggml.
+[target.'cfg(target_os = "macos")'.dependencies]
+whisper-rs = { version = "0.16", default-features = false, features = ["metal"] }
+llama-cpp-2 = { version = "0.1.161", default-features = false, features = ["metal"] }
+# Reaches AppKit directly to make the HUD a non-activating panel; see panel.rs.
+objc2 = "0.6"
+
+[target.'cfg(not(target_os = "macos"))'.dependencies]
+whisper-rs = { version = "0.16", default-features = false }
+llama-cpp-2 = { version = "0.1.161", default-features = false }
+
+# The Windows half of what the Swift helpers and AppKit do on a Mac: the
+# keyboard hook, synthetic Ctrl+V, the clipboard, and the HUD's window styles.
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = [
+  "Win32_Foundation",
+  "Win32_Security_Credentials",
+  "Win32_System_DataExchange",
+  "Win32_System_LibraryLoader",
+  "Win32_System_Memory",
+  "Win32_System_SystemInformation",
+  "Win32_System_Threading",
+  "Win32_UI_Input_KeyboardAndMouse",
+  "Win32_UI_WindowsAndMessaging",
+] }
 
 [profile.release]
 # Cargo's default here is strip = "debuginfo", which runs Apple's strip over

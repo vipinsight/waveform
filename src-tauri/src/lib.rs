@@ -6,6 +6,7 @@
 
 mod audio;
 mod download;
+#[cfg_attr(windows, path = "focus_windows.rs")]
 mod focus;
 mod gestures;
 mod hinglish;
@@ -13,6 +14,8 @@ mod history;
 mod install;
 mod logs;
 mod hotkey;
+#[cfg(windows)]
+pub mod hotkey_windows;
 pub mod diarize;
 pub mod diarize_eval;
 mod dev_reset;
@@ -24,6 +27,7 @@ mod meeting;
 mod meetings;
 mod mic;
 mod model_server;
+#[cfg_attr(windows, path = "panel_windows.rs")]
 mod panel;
 mod paths;
 mod resources;
@@ -33,10 +37,12 @@ mod settings;
 mod stats;
 mod store;
 mod summary;
-mod tinyasr;
+#[doc(hidden)]
+pub mod tinyasr;
 mod transcribe;
 mod updates;
-mod whisper_cpp;
+#[doc(hidden)]
+pub mod whisper_cpp;
 
 use dictation::{Dictation, DictationPhrase, DictationStatus, HotkeyStatus, Notice};
 use dictionary::{DictionaryStore, Suggestion, Term};
@@ -56,7 +62,7 @@ use std::sync::{Arc, Mutex as StdMutex, OnceLock};
 use tauri::menu::{AboutMetadata, CheckMenuItem, Menu, MenuItem, PredefinedMenuItem, Submenu};
 use tauri::tray::TrayIconBuilder;
 use tauri::{
-    ActivationPolicy, Emitter, Manager, RunEvent, State, WebviewUrl, WebviewWindowBuilder,
+    Emitter, Manager, RunEvent, State, WebviewUrl, WebviewWindowBuilder,
     WindowEvent,
 };
 use tauri_plugin_opener::OpenerExt;
@@ -186,6 +192,22 @@ fn apply_theme(app: &tauri::AppHandle, theme: &str) {
     });
 }
 
+/// Shows or hides the Dock icon. Windows has no Dock: the taskbar button comes
+/// and goes with the window itself, so there is nothing to do there.
+fn set_dock_icon(app: &tauri::AppHandle, visible: bool) {
+    #[cfg(target_os = "macos")]
+    {
+        let policy = if visible {
+            tauri::ActivationPolicy::Regular
+        } else {
+            tauri::ActivationPolicy::Accessory
+        };
+        let _ = app.set_activation_policy(policy);
+    }
+    #[cfg(not(target_os = "macos"))]
+    let _ = (app, visible);
+}
+
 /// Brings the window back and restores the Dock icon with it.
 ///
 /// The Dock icon and the window are shown together: an app in the Dock whose
@@ -196,7 +218,7 @@ fn apply_theme(app: &tauri::AppHandle, theme: &str) {
 /// window's own page needs it. Dictation lives in the HUD and meetings in
 /// Rust, so both carry on with no window at all.
 fn present_main_window(app: &tauri::AppHandle) {
-    let _ = app.set_activation_policy(ActivationPolicy::Regular);
+    set_dock_icon(app, true);
     let window = match app.get_webview_window(MAIN_LABEL) {
         Some(window) => window,
         None => match build_main_window(app) {
@@ -271,7 +293,7 @@ fn build_main_window(app: &tauri::AppHandle) -> tauri::Result<tauri::WebviewWind
                 }
             }
             if state.hide_dock_when_closed.load(Ordering::Relaxed) {
-                let _ = handle.set_activation_policy(ActivationPolicy::Accessory);
+                set_dock_icon(&handle, false);
             }
         }
     });
@@ -455,7 +477,7 @@ async fn update_settings(
     // Turning the setting off while the Dock icon is already hidden has to put
     // it back, or the change appears not to have applied until a restart.
     if !next.hide_dock_when_closed && previous.hide_dock_when_closed {
-        let _ = app.set_activation_policy(ActivationPolicy::Regular);
+        set_dock_icon(&app, true);
     }
 
     if next.polish_engine != previous.polish_engine
@@ -1102,9 +1124,12 @@ fn build_meeting_panel(app: &tauri::AppHandle) -> tauri::Result<tauri::WebviewWi
         MEETING_PANEL_LABEL,
         WebviewUrl::App("meeting-panel.html".into()),
     )
-    .title("Meeting transcript")
-    .title_bar_style(tauri::TitleBarStyle::Overlay)
-    .hidden_title(true)
+    .title("Meeting transcript");
+    #[cfg(target_os = "macos")]
+    let panel = panel
+        .title_bar_style(tauri::TitleBarStyle::Overlay)
+        .hidden_title(true);
+    let panel = panel
     .min_inner_size(MEETING_PANEL_MIN_WIDTH as f64, 360.0)
     .always_on_top(true)
     .skip_taskbar(true)
@@ -1567,7 +1592,14 @@ async fn open_privacy_settings(app: tauri::AppHandle, pane: String) -> Result<()
         "audio-capture" => "Privacy_AudioCapture",
         _ => return Ok(()),
     };
+    #[cfg(target_os = "macos")]
     let url = format!("x-apple.systempreferences:com.apple.preference.security?{anchor}");
+    // Windows gates only the microphone; the rest have no settings page.
+    #[cfg(windows)]
+    let url = {
+        let _ = anchor;
+        "ms-settings:privacy-microphone".to_string()
+    };
     let _ = app.opener().open_url(url, None::<&str>);
     Ok(())
 }
@@ -1760,7 +1792,41 @@ fn position_on_active_display(overlay: &tauri::WebviewWindow, placement: &str) {
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
+/// `crash.log` beside the settings: the one place a failure that ends the
+/// process can still be read afterwards. Holds panics and crash-guard notes
+/// only -- messages and source locations, never anything that was dictated.
+fn crash_log_path() -> Option<PathBuf> {
+    paths::waveform_home().map(|home| home.join("crash.log"))
+}
+
+fn write_crash_note(note: &str) {
+    use std::io::Write;
+    let Some(path) = crash_log_path() else { return };
+    if let Some(parent) = path.parent() {
+        let _ = std::fs::create_dir_all(parent);
+    }
+    if let Ok(mut file) = std::fs::OpenOptions::new().create(true).append(true).open(&path) {
+        let _ = writeln!(file, "[{}] v{} {note}", unix_millis(), env!("CARGO_PKG_VERSION"));
+    }
+}
+
+/// Records every panic before the default handler runs. A panic on the main
+/// thread aborts the app with nothing on screen, and on Windows there is no
+/// terminal to have printed it to.
+fn install_panic_log() {
+    let default = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |info| {
+        let thread = std::thread::current();
+        write_crash_note(&format!(
+            "panic on thread {}: {info}",
+            thread.name().unwrap_or("unnamed")
+        ));
+        default(info);
+    }));
+}
+
 pub fn run() {
+    install_panic_log();
     let started_at_login = std::env::args_os().any(|arg| arg == AUTOSTART_ARG);
     tauri::Builder::default()
         .plugin(tauri_plugin_global_shortcut::Builder::new().build())
@@ -2054,16 +2120,25 @@ pub fn run() {
             let engine = models.clone();
             let handle = app.handle().clone();
             tauri::async_runtime::spawn(async move {
-                use tokio::signal::unix::{signal, SignalKind};
-                let Ok(mut terminate) = signal(SignalKind::terminate()) else {
-                    return;
-                };
-                let Ok(mut interrupt) = signal(SignalKind::interrupt()) else {
-                    return;
-                };
-                tokio::select! {
-                    _ = terminate.recv() => {}
-                    _ = interrupt.recv() => {}
+                #[cfg(unix)]
+                {
+                    use tokio::signal::unix::{signal, SignalKind};
+                    let Ok(mut terminate) = signal(SignalKind::terminate()) else {
+                        return;
+                    };
+                    let Ok(mut interrupt) = signal(SignalKind::interrupt()) else {
+                        return;
+                    };
+                    tokio::select! {
+                        _ = terminate.recv() => {}
+                        _ = interrupt.recv() => {}
+                    }
+                }
+                #[cfg(windows)]
+                {
+                    if tokio::signal::ctrl_c().await.is_err() {
+                        return;
+                    }
                 }
                 handle.state::<AppState>().dictation.stop_typing();
                 // Bounded, and then leave regardless. stop() takes the same
@@ -2082,14 +2157,26 @@ pub fn run() {
 
             // Load the engine at launch so the first dictation is not the thing
             // that waits for it.
-            tauri::async_runtime::spawn(async move {
-                let _ = models.select(&selected).await;
-            });
+            //
+            // Not if the last load took the app down with it: that would make
+            // every launch crash the same way. The model then loads on first
+            // use instead, where a second failure is at least tied to a key
+            // press and not to opening the app.
+            if let Some(model_id) = model_server::load_crashed_last_time() {
+                eprintln!("{model_id} did not finish loading last time; not loading it at launch");
+                write_crash_note(&format!(
+                    "{model_id} did not finish loading last time; skipped loading it at launch"
+                ));
+            } else {
+                tauri::async_runtime::spawn(async move {
+                    let _ = models.select(&selected).await;
+                });
+            }
 
             if !started_at_login {
                 present_main_window(app.handle());
             } else if initial.hide_dock_when_closed && initial.menu_bar_icon {
-                app.set_activation_policy(ActivationPolicy::Accessory);
+                set_dock_icon(app.handle(), false);
             }
 
             Ok(())
@@ -2212,6 +2299,7 @@ pub fn run() {
             // whether it is there now: dismissing a notice hides the HUD at
             // once, and the hidden HUD stops counting as hovered before the
             // reopen from that same click arrives.
+            #[cfg(target_os = "macos")]
             RunEvent::Reopen { .. } => {
                 let hovered_at = app
                     .state::<AppState>()
@@ -2828,6 +2916,8 @@ const TRAY_ICON_HEIGHT: f64 = 18.0;
 /// stays sharp on a Retina screen. Called after every icon change, which
 /// replaces the image with one at the library's size.
 fn size_tray_icon(tray: &tauri::tray::TrayIcon) {
+    #[cfg(not(target_os = "macos"))]
+    let _ = tray;
     #[cfg(target_os = "macos")]
     let _ = tray.with_inner_tray_icon(|inner| {
         use objc2::encode::{Encode, Encoding};
@@ -2872,6 +2962,11 @@ fn size_tray_icon(tray: &tauri::tray::TrayIcon) {
 /// The dot is part of the template image, so macOS draws it in the same ink
 /// as the bars: news, the way other menu bar apps show it, not an alarm.
 fn tray_icon() -> tauri::Result<tauri::image::Image<'static>> {
+    // Windows draws tray icons as they are, with no template recolouring, so
+    // the black bars would vanish on a dark taskbar. The app icon reads on both.
+    #[cfg(windows)]
+    let bytes: &'static [u8] = include_bytes!("../../icons/tray-icon-windows.png");
+    #[cfg(not(windows))]
     let bytes: &'static [u8] = if updates::available().is_some() {
         include_bytes!("../../icons/tray-icon-update.png")
     } else {

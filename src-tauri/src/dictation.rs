@@ -241,7 +241,7 @@ impl Dictation {
             gestures: Mutex::new(GestureMachine::new(300, 420)),
             session: Mutex::new(None),
             status: Mutex::new(HotkeyStatus {
-                supported: cfg!(target_os = "macos"),
+                supported: cfg!(any(target_os = "macos", windows)),
                 running: false,
                 tap_active: false,
                 accessibility: false,

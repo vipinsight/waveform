@@ -603,7 +603,12 @@ fn local_time(created_at: u64) -> libc_tm {
     let seconds = (created_at / 1_000) as libc_time_t;
     let mut tm = unsafe { std::mem::zeroed::<libc_tm>() };
     unsafe {
+        #[cfg(not(windows))]
         localtime_r(&seconds, &mut tm);
+        // The UCRT's own name for it, with the arguments the other way round.
+        // Its tm has only the nine ints, which lead this struct too.
+        #[cfg(windows)]
+        _localtime64_s(&mut tm, &seconds);
     }
     tm
 }
@@ -628,7 +633,10 @@ struct libc_tm {
 }
 
 extern "C" {
+    #[cfg(not(windows))]
     fn localtime_r(time: *const libc_time_t, result: *mut libc_tm) -> *mut libc_tm;
+    #[cfg(windows)]
+    fn _localtime64_s(result: *mut libc_tm, time: *const libc_time_t) -> i32;
 }
 
 fn now_ms() -> u64 {

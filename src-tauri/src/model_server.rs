@@ -545,6 +545,20 @@ pub const MODELS: &[ModelDefinition] = &[
 /// and one of the two models it fetches on a first run, so a skipped wizard
 /// still lands on weights that are likely already on the disk. A stored
 /// `modelId` always wins, so existing settings files keep their model.
+/// Written while a model loads into this process, removed once it has.
+fn load_marker() -> Option<std::path::PathBuf> {
+    crate::paths::waveform_home().map(|home| home.join("engine-loading"))
+}
+
+/// Whether the last load never finished -- the app died during it -- and, if
+/// so, forgets it, so the next attempt is a deliberate one rather than a loop.
+pub fn load_crashed_last_time() -> Option<String> {
+    let marker = load_marker()?;
+    let id = std::fs::read_to_string(&marker).ok()?;
+    let _ = std::fs::remove_file(&marker);
+    Some(id)
+}
+
 pub const DEFAULT_MODEL_ID: &str = "tinyasr-en-ru-uk";
 
 /// Everything that differs between the two Python engines.
@@ -629,6 +643,17 @@ fn default_model() -> &'static ModelDefinition {
 /// running, and it is asked for once per row of the models page.
 pub fn installed_memory_mb() -> Option<u32> {
     static INSTALLED: std::sync::OnceLock<Option<u32>> = std::sync::OnceLock::new();
+    #[cfg(windows)]
+    return *INSTALLED.get_or_init(|| {
+        use windows_sys::Win32::System::SystemInformation::{GlobalMemoryStatusEx, MEMORYSTATUSEX};
+        let mut status: MEMORYSTATUSEX = unsafe { std::mem::zeroed() };
+        status.dwLength = std::mem::size_of::<MEMORYSTATUSEX>() as u32;
+        if unsafe { GlobalMemoryStatusEx(&mut status) } == 0 {
+            return None;
+        }
+        Some((status.ullTotalPhys / (1024 * 1024)) as u32)
+    });
+    #[cfg(not(windows))]
     *INSTALLED.get_or_init(|| {
         let output = std::process::Command::new("/usr/sbin/sysctl")
             .args(["-n", "hw.memsize"])
@@ -859,8 +884,24 @@ impl ModelServer {
                 }
                 self.start_worker(spec, definition, &id).await?
             }
-            Runtime::InProcess => self.start_whisper_cpp(definition, &id).await?,
-            Runtime::TinyAsr => self.start_tinyasr(definition, &id).await?,
+            Runtime::InProcess | Runtime::TinyAsr => {
+                // A load that takes the whole process down leaves this marker
+                // behind, and the next launch then skips loading at startup
+                // (see `load_crashed_last_time`), so one bad model cannot stop
+                // the app opening at all.
+                let marker = load_marker();
+                if let Some(marker) = &marker {
+                    let _ = std::fs::write(marker, id.as_bytes());
+                }
+                let loaded = match runtime(definition.engine) {
+                    Runtime::InProcess => self.start_whisper_cpp(definition, &id).await,
+                    _ => self.start_tinyasr(definition, &id).await,
+                };
+                if let Some(marker) = &marker {
+                    let _ = std::fs::remove_file(marker);
+                }
+                loaded?
+            }
         }
 
         self.emit_stage("ready", &format!("{} ready", definition.short_label), &id)
