@@ -1,7 +1,7 @@
 # <img src="icons/waveform-icon.png" alt="" width="48" height="48" align="absmiddle"> Waveform
 
-A free ASR tool for macOS, running open-source speech models on your own
-machine.
+A free ASR tool for macOS, with a Windows beta, running open-source speech
+models on your own machine.
 
 **Light enough for a low-memory Mac.** The default speech model, TinyASR, is
 a 33 MB download and peaks at about 200 MB of memory while it transcribes:
@@ -36,7 +36,7 @@ engines. No account or subscription is required.
 
 Apple Silicon and macOS 13 or newer are required on a Mac. A Windows 10/11 (x64)
 build is in beta; see [Windows (beta)](#windows-beta). Intel Macs and Linux are
-not supported. Waveform is pre-1.0; behavior may change between releases.
+not supported.
 
 ## Install
 
@@ -73,7 +73,7 @@ Not in the beta yet:
 ```mermaid
 flowchart TD
     key["You hold a key in any app"] --> listen["Waveform listens,<br/>splitting at your pauses"]
-    listen --> speech["A speech model on your Mac transcribes it<br/>Whisper, Parakeet or Qwen3-ASR"]
+    listen --> speech["A speech model on your Mac transcribes it<br/>TinyASR, Whisper, Parakeet or Qwen3-ASR"]
     speech --> polish{"AI Polish?"}
     selected["You select text and press<br/>the polish shortcut"] --> polish
     polish -- "off" --> typed["The text is typed back<br/>where you were working"]
@@ -112,8 +112,11 @@ Parakeet's `nemo-speech serve` with `footprint`. This is the speech model
 alone: the app's own window, and AI Polish when it runs a local model, add
 their own memory on top.
 
-Existing installs keep the model they already have. The new default applies to
-new installs, and to anyone who never finished setup. Hinglish still needs
+Existing installs keep the model they already have. After updating, someone on
+a heavier model whose speech language is English or Hindi sees a banner at the
+top of the main window that offers to download the pack and switch; their old
+model stays on disk, so they can switch back from the Models page. The new
+default applies to new installs, and to anyone who never finished setup. Hinglish still needs
 Whisper or Qwen3-ASR, because no TinyASR pack has English and Hindi together.
 
 ## A few things worth knowing
