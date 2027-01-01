@@ -113,6 +113,17 @@
       </aside>
 
       <main class="content">
+        <!-- Once, after an update, to someone on a heavier speech model. -->
+        <div id="tinyasr-offer" class="tinyasr-offer" role="region" aria-label="Lighter speech model" hidden>
+          <div class="tinyasr-offer-text">
+            <strong>Try TinyASR, a lighter speech model</strong>
+            <span id="tinyasr-offer-detail"></span>
+          </div>
+          <div class="tinyasr-offer-actions">
+            <button id="tinyasr-offer-switch" class="pill-button is-primary is-small" type="button">Switch to TinyASR</button>
+            <button id="tinyasr-offer-dismiss" class="pill-button is-small" type="button">No thanks</button>
+          </div>
+        </div>
         <!-- Shown on every page but Meetings while a meeting records. -->
         <div id="recording-strip" class="recording-strip" role="status" hidden>
           <span class="recording-dot"></span>
