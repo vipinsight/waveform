@@ -1,7 +1,7 @@
 # <img src="icons/waveform-icon.png" alt="" width="48" height="48" align="absmiddle"> Waveform
 
-A free ASR tool for macOS, running open-source speech models on your own
-machine.
+A free ASR tool for macOS, with Windows in beta, running open-source speech
+models on your own machine.
 
 **Light enough for a low-memory Mac.** The default speech model, TinyASR, is
 a 33 MB download and peaks at about 200 MB of memory while it transcribes:
@@ -36,11 +36,11 @@ engines. No account or subscription is required.
 
 Apple Silicon and macOS 13 or newer are required on a Mac. A Windows 10/11 (x64)
 build is in beta; see [Windows (beta)](#windows-beta). Intel Macs and Linux are
-not supported. Waveform is pre-1.0; behavior may change between releases.
+not supported.
 
 ## Install
 
-Download the disk image from [the latest release](https://github.com/vipinsight/waveform/releases/latest)
+On a Mac, download the disk image from [the latest release](https://github.com/vipinsight/waveform/releases/latest)
 and drag Waveform to Applications. Official release builds are signed and notarised.
 If no release is available yet, follow the [source build guide](docs/building.md).
 
@@ -73,7 +73,7 @@ Not in the beta yet:
 ```mermaid
 flowchart TD
     key["You hold a key in any app"] --> listen["Waveform listens,<br/>splitting at your pauses"]
-    listen --> speech["A speech model on your Mac transcribes it<br/>Whisper, Parakeet or Qwen3-ASR"]
+    listen --> speech["A speech model on your Mac transcribes it<br/>TinyASR, Whisper, Parakeet or Qwen3-ASR"]
     speech --> polish{"AI Polish?"}
     selected["You select text and press<br/>the polish shortcut"] --> polish
     polish -- "off" --> typed["The text is typed back<br/>where you were working"]
