@@ -4854,6 +4854,12 @@ dependencies = [
 ]
 
 [[package]]
+name = "tinyasr"
+version = "0.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "535bb570b41437c9e33f180bcd2a36182c0c6a312b115cfb6cdaa7f48ab85a22"
+
+[[package]]
 name = "tinystr"
 version = "0.8.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -5342,6 +5348,7 @@ dependencies = [
  "base64 0.23.1",
  "cpal",
  "encoding_rs",
+ "flate2",
  "llama-cpp-2",
  "objc2",
  "percent-encoding",
@@ -5359,6 +5366,7 @@ dependencies = [
  "tauri-plugin-opener",
  "tauri-plugin-updater",
  "tauri-plugin-window-state",
+ "tinyasr",
  "tokio",
  "whisper-rs",
 ]

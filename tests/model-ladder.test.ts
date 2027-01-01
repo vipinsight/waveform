@@ -8,7 +8,11 @@ import {
   ladderIndexOf,
   ladderRung,
 } from "../src/shared/model-ladder";
-import { DEFAULT_SPEECH_MODEL_ID, getSpeechModel } from "../src/shared/models";
+import {
+  DEFAULT_SPEECH_MODEL_ID,
+  defaultSpeechModelFor,
+  getSpeechModel,
+} from "../src/shared/models";
 import type { ModelFit } from "../src/shared/contracts";
 
 /**
@@ -121,7 +125,7 @@ describe("the speed/accuracy ladder", () => {
  * dictation waited on a download of a model nobody had chosen.
  */
 describe("the default model", () => {
-  it("is the model the wizard recommends", () => {
-    expect(DEFAULT_SPEECH_MODEL_ID).toBe(DEFAULT_LADDER_MODEL_ID);
+  it("is the model the wizard starts an English first run on", () => {
+    expect(DEFAULT_SPEECH_MODEL_ID).toBe(defaultSpeechModelFor("en"));
   });
 });

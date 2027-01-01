@@ -197,6 +197,11 @@ fn worker_threads() -> i32 {
 /// the audio, and reading those as samples produces a burst of noise instead
 /// of an error.
 pub fn decode_wav(bytes: &[u8]) -> Result<Vec<f32>, String> {
+    decode_wav_at(bytes, WHISPER_RATE)
+}
+
+/// [`decode_wav`] for an engine that wants some other rate.
+pub fn decode_wav_at(bytes: &[u8], target_rate: u32) -> Result<Vec<f32>, String> {
     if bytes.len() < 12 || &bytes[0..4] != b"RIFF" || &bytes[8..12] != b"WAVE" {
         return Err("That is not a WAV file.".into());
     }
@@ -253,7 +258,7 @@ pub fn decode_wav(bytes: &[u8]) -> Result<Vec<f32>, String> {
         .map(|pair| i16::from_le_bytes([pair[0], pair[1]]) as f32 / 32_768.0)
         .collect();
 
-    Ok(resample(&samples, rate, WHISPER_RATE))
+    Ok(resample(&samples, rate, target_rate))
 }
 
 /// Windowed-sinc resampling.
