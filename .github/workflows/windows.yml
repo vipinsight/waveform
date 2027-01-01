@@ -36,6 +36,9 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: src-tauri
+          # Bump when the GGML_* flags below change: whisper-rs-sys does not
+          # rebuild on them, so a cached ggml would keep the old CPU flags.
+          prefix-key: v1-ggml-avx2
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
       - name: TypeScript tests
