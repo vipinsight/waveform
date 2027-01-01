@@ -6,6 +6,7 @@ import {
   defaultSpeechModelFor,
   getSpeechModel,
   isSpeechModelId,
+  tinyAsrOfferFor,
 } from "../src/shared/models";
 
 describe("speech model registry", () => {
@@ -50,6 +51,15 @@ describe("speech model registry", () => {
     expect(defaultSpeechModelFor("hinglish")).toBeNull();
     expect(defaultSpeechModelFor("fr")).toBeNull();
     expect(isSpeechModelId(DEFAULT_SPEECH_MODEL_ID)).toBe(true);
+  });
+
+  it("offers TinyASR only to English and Hindi users on another model", () => {
+    expect(tinyAsrOfferFor("parakeet-tdt-0.6b-v3", "en")).toBe("tinyasr-en-ru-uk");
+    expect(tinyAsrOfferFor("parakeet-tdt-0.6b-v3", "")).toBe("tinyasr-en-ru-uk");
+    expect(tinyAsrOfferFor("whisper-cpp-large-v3-turbo", "hi")).toBe("tinyasr-hi-mr-ur");
+    expect(tinyAsrOfferFor("whisper-cpp-large-v3-turbo", "hinglish")).toBeNull();
+    expect(tinyAsrOfferFor("parakeet-tdt-0.6b-v3", "fr")).toBeNull();
+    expect(tinyAsrOfferFor("tinyasr-en-es-it-pt", "en")).toBeNull();
   });
 
   it("validates values loaded from local storage or IPC", () => {

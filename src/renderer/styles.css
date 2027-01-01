@@ -4496,9 +4496,41 @@ select {
   margin-top: 4px;
 }
 
+.tinyasr-offer {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  margin: 0 0 16px;
+  padding: 12px 16px;
+  border: 1px solid color-mix(in srgb, var(--accent) 28%, transparent);
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--accent) 7%, var(--surface-raised));
+  font-size: 13px;
+  line-height: 1.45;
+}
+
+.tinyasr-offer-text {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.tinyasr-offer-text span {
+  color: var(--ink-soft);
+}
+
+.tinyasr-offer-actions {
+  display: flex;
+  flex: 0 0 auto;
+  gap: 8px;
+}
+
 /* Every container above that sets its own display must also honour `hidden`,
    or the attribute loses to the class and a dismissed dialog stays up. */
 .recording-strip[hidden],
+.tinyasr-offer[hidden],
 .toast[hidden],
 .dictation-setup[hidden] {
   display: none;

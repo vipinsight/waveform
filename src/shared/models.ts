@@ -165,6 +165,22 @@ export function defaultSpeechModelFor(language: string): SpeechModelId | null {
   return null;
 }
 
+/**
+ * The TinyASR pack to offer someone who updated while on another model, or
+ * `null` when there is nothing to offer.
+ *
+ * Only where a pack is the default for their speech language (English or
+ * Hindi): the other packs are not, and no pack hears Hinglish. Someone
+ * already on any TinyASR pack picked it, so they are left alone.
+ */
+export function tinyAsrOfferFor(
+  modelId: SpeechModelId,
+  language: string,
+): SpeechModelId | null {
+  if (getSpeechModel(modelId).engine === "tinyasr") return null;
+  return defaultSpeechModelFor(language);
+}
+
 export function isSpeechModelId(value: unknown): value is SpeechModelId {
   return SPEECH_MODELS.some(({ id }) => id === value);
 }

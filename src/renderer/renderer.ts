@@ -29,6 +29,7 @@ import {
   defaultSpeechModelFor,
   getSpeechModel,
   isSpeechModelId,
+  tinyAsrOfferFor,
   type SpeechModelId,
 } from "../shared/models";
 import { DEFAULT_LADDER_INDEX, chooseModel } from "../shared/model-ladder";
@@ -140,6 +141,10 @@ const element = {
   keepAudioNote: requireElement<HTMLElement>("keep-audio-note"),
   updateCheck: requireElement<HTMLButtonElement>("update-check"),
   updatePill: requireElement<HTMLButtonElement>("update-pill"),
+  tinyAsrOffer: requireElement<HTMLElement>("tinyasr-offer"),
+  tinyAsrOfferDetail: requireElement<HTMLElement>("tinyasr-offer-detail"),
+  tinyAsrOfferSwitch: requireElement<HTMLButtonElement>("tinyasr-offer-switch"),
+  tinyAsrOfferDismiss: requireElement<HTMLButtonElement>("tinyasr-offer-dismiss"),
   updatePillTitle: requireElement<HTMLElement>("update-pill-title"),
   updatePillAction: requireElement<HTMLElement>("update-pill-action"),
   updateHint: requireElement<HTMLElement>("update-hint"),
@@ -455,6 +460,7 @@ async function bootstrap(): Promise<void> {
   element.versionLine.textContent = appVersion ? `${appName} ${appVersion}` : appName;
   element.aboutVersion.textContent = appVersion ? `${appName} ${appVersion}` : appName;
   announceUpdateIfNew();
+  void renderTinyAsrOffer();
   element.devReset.hidden = !(await host().isDevBuild().catch(() => false));
   // Pull the engine's current stage: any event it pushed while this window was
   // still loading is already gone.
@@ -844,6 +850,11 @@ function wireEvents(): void {
     }
   });
   element.titlebarUpdate.addEventListener("click", restartToUpdate);
+  element.tinyAsrOfferSwitch.addEventListener("click", () => void switchToTinyAsr());
+  element.tinyAsrOfferDismiss.addEventListener("click", () => {
+    setTinyAsrOffer("done");
+    element.tinyAsrOffer.hidden = true;
+  });
   element.updateNotes.addEventListener("click", () => {
     if (updateNotesVersion) {
       void host().openUrl(
@@ -1079,6 +1090,7 @@ function applySettings(next: AppSettings): void {
 
   void renderModels();
   renderLanguageSelect();
+  void renderTinyAsrOffer();
   renderMicrophoneSelect();
   renderKeyboard(element.dictationKeyboard, element.dictationKeyboardCaption);
   element.menubarToggle.checked = next.menuBarIcon;
@@ -2403,9 +2415,122 @@ function announceUpdateIfNew(): void {
     return;
   }
   if (!previous || previous === appVersion) return;
+  if (tinyAsrOffer() === null) setTinyAsrOffer("pending");
   toggleSettings(true, "about");
   setUpdateButton("Up to date");
   setUpdateHint(`Updated to Waveform ${appVersion}.`, appVersion);
+}
+
+/**
+ * The TinyASR offer's progress on this Mac: `pending` from the first update
+ * that finds it unanswered, `done` once switched or dismissed, so it is made
+ * once. Per machine, like the last version seen.
+ */
+const TINYASR_OFFER_KEY = "waveform.tinyasrOffer";
+
+function tinyAsrOffer(): string | null {
+  try {
+    return localStorage.getItem(TINYASR_OFFER_KEY);
+  } catch {
+    return null;
+  }
+}
+
+function setTinyAsrOffer(state: "pending" | "done"): void {
+  try {
+    localStorage.setItem(TINYASR_OFFER_KEY, state);
+  } catch {
+    // Without storage the banner would come back on every launch; hiding it
+    // for this one is the best that can be done.
+  }
+}
+
+/** True while the banner's own switch is downloading, so a render keeps its text. */
+let tinyAsrSwitching = false;
+
+/**
+ * The banner at the top of the main window that offers TinyASR to someone
+ * who updated while on another model.
+ *
+ * New installs already start on TinyASR; an update keeps the model someone
+ * had, so this is how they hear of it. Shown only where a pack is the default
+ * for the speech language, and only when it saves a real amount of memory:
+ * Whisper Tiny to TinyASR is not worth a banner.
+ */
+async function renderTinyAsrOffer(): Promise<void> {
+  const banner = element.tinyAsrOffer;
+  if (tinyAsrOffer() !== "pending") {
+    banner.hidden = true;
+    return;
+  }
+  if (getSpeechModel(settings.modelId).engine === "tinyasr") {
+    // Switched some other way, from the Models page or this banner.
+    setTinyAsrOffer("done");
+    banner.hidden = true;
+    return;
+  }
+  const pack = tinyAsrOfferFor(settings.modelId, settings.speechLanguage);
+  if (!pack) {
+    banner.hidden = true;
+    return;
+  }
+  const catalog = await host().getModelCatalog().catch(() => []);
+  const current = catalog.find((model) => model.id === settings.modelId);
+  const offer = catalog.find((model) => model.id === pack);
+  if (!current || !offer || current.memoryMb - offer.memoryMb < 100) {
+    banner.hidden = true;
+    return;
+  }
+  if (!tinyAsrSwitching) {
+    const size =
+      !offer.weightsInstalled && offer.downloadBytes !== null
+        ? ` It is a ${formatBytes(offer.downloadBytes)} download.`
+        : "";
+    element.tinyAsrOfferDetail.textContent =
+      `It uses about ${offer.memoryMb} MB of memory, against about ${current.memoryMb} MB ` +
+      `for ${current.label}, but it can make a few more mistakes.${size} ` +
+      `${current.label} stays on this Mac, so you can switch back on the Models page.`;
+  }
+  banner.hidden = false;
+}
+
+/**
+ * Fetches the offered pack if it is not here yet, then switches to it. The
+ * old model's weights stay on the disk.
+ */
+async function switchToTinyAsr(): Promise<void> {
+  const pack = tinyAsrOfferFor(settings.modelId, settings.speechLanguage);
+  if (!pack || tinyAsrSwitching) return;
+  tinyAsrSwitching = true;
+  element.tinyAsrOfferSwitch.disabled = true;
+  element.tinyAsrOfferDismiss.disabled = true;
+  element.tinyAsrOfferSwitch.textContent = "Downloading…";
+  try {
+    const before = await host().getModelCatalog().catch(() => []);
+    const entry = before.find((model) => model.id === pack);
+    if (entry?.runtimeInstalled && entry.weightsInstalled) {
+      await host().selectModel(pack);
+    } else {
+      // Selects the pack once it lands, unless another model was picked meanwhile.
+      await downloadModel(pack, { useWhenReady: true });
+      const after = await host().getModelCatalog().catch(() => []);
+      const landed = after.find((model) => model.id === pack);
+      if (!landed?.weightsInstalled) throw new Error("download did not finish");
+    }
+    setTinyAsrOffer("done");
+    element.tinyAsrOffer.hidden = true;
+  } catch {
+    element.tinyAsrOfferSwitch.textContent = "Try Again";
+    element.tinyAsrOfferDetail.textContent =
+      "TinyASR didn't download. Check your connection and try again.";
+  } finally {
+    tinyAsrSwitching = false;
+    element.tinyAsrOfferSwitch.disabled = false;
+    element.tinyAsrOfferDismiss.disabled = false;
+    if (element.tinyAsrOfferSwitch.textContent === "Downloading…") {
+      element.tinyAsrOfferSwitch.textContent = "Switch to TinyASR";
+    }
+  }
 }
 
 /**
