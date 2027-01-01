@@ -210,8 +210,10 @@ macro_rules! tinyasr {
                 sha256: $sha256,
             }),
             group: Group::Other,
-            // INT4 weights unpacked, plus the working buffers of one pass.
-            memory_mb: 150,
+            // Measured: peak footprint after a 25 s clip with the English pack
+            // on an M1 Pro (2027-01-01), 202 MB, including the moment the
+            // gzipped files and their unpacked bytes are both held.
+            memory_mb: 210,
             card_url: "https://huggingface.co/TelegramMessenger/TinyASR",
             wer: None,
             detail: $detail,
@@ -313,7 +315,10 @@ pub const MODELS: &[ModelDefinition] = &[
         engine: Engine::Nemo,
         weights: Weights::NemoCache,
         group: Group::Other,
-        memory_mb: 2_600,
+        // Measured, not estimated: peak footprint of `nemo-speech serve` on
+        // Metal after a 25 s clip, the longest piece the app sends, on an
+        // M1 Pro (2027-01-01). The old 2,600 was a guess three times too high.
+        memory_mb: 800,
         card_url: "https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3",
         wer: Some(1.93),
         detail: "25 European languages.",

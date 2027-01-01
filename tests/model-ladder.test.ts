@@ -52,6 +52,9 @@ describe("the speed/accuracy ladder", () => {
       const above = MODEL_LADDER[at]!.id;
       // Lower WER is better, so accuracy rising means this falling.
       expect(factOf(above, "wer")).toBeLessThan(factOf(below, "wer"));
+      // Parakeet, the top rung, breaks the memory climb: measured, it needs
+      // less than Large v3 Q5's estimate. Among Whisper sizes it holds.
+      if (getSpeechModel(above).engine !== "whisper-cpp") continue;
       expect(factOf(above, "memory_mb")).toBeGreaterThan(factOf(below, "memory_mb"));
     }
   });
