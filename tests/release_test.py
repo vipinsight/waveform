@@ -44,11 +44,23 @@ esac''')
   [ "${TEST_DUPLICATE:-}" != 1 ] || echo "v$TEST_VERSION"
   exit 0
 fi
+if [ "$1 $2" = 'run list' ]; then echo 42; exit 0; fi
+if [ "$1 $2" = 'run download' ]; then
+  while [ "$1" != --dir ]; do shift; done
+  mkdir -p "$2"
+  [ "${TEST_MISSING_WINDOWS:-}" = 1 ] || printf exe > "$2/Waveform_${TEST_VERSION}_x64-setup.exe"
+  exit 0
+fi
 [ "$1 $2" = 'release create' ] || exit 91
 printf '%s\\n' "$@" > "$TEST_ROOT/upload-args"
 mkdir -p "$TEST_ROOT/upload"
 for arg do [ ! -f "$arg" ] || cp "$arg" "$TEST_ROOT/upload/"; done''')
-        self.tool('pnpm', '''mkdir -p dist/native src-tauri/target/release/bundle/macos/Waveform.app src-tauri/target/release/bundle/dmg
+        self.tool('pnpm', '''if [ "$2 $3 $4" = 'tauri signer sign' ]; then
+  for last do :; done
+  printf winsignature > "$last.sig"
+  exit 0
+fi
+mkdir -p dist/native src-tauri/target/release/bundle/macos/Waveform.app src-tauri/target/release/bundle/dmg
 [ "${TEST_MISSING_HELPER:-}" = 1 ] || { touch dist/native/waveform-hotkey dist/native/waveform-audiotap; chmod +x dist/native/waveform-hotkey dist/native/waveform-audiotap; }
 printf archive > src-tauri/target/release/bundle/macos/Waveform.app.tar.gz
 printf signature > src-tauri/target/release/bundle/macos/Waveform.app.tar.gz.sig
@@ -81,8 +93,11 @@ printf dmg > "src-tauri/target/release/bundle/dmg/Waveform_${TEST_VERSION}_aarch
         self.assertIn('--draft', args)
         self.assertEqual(args[args.index('--target') + 1], 'abc123')
         assets = self.root / 'upload'
-        self.assertEqual(len(list(assets.iterdir())), 5)
+        self.assertEqual(len(list(assets.iterdir())), 7)
         manifest = json.loads((assets / 'latest.json').read_text())
+        windows = manifest['platforms']['windows-x86_64']
+        self.assertEqual(windows['signature'], 'winsignature')
+        self.assertTrue(windows['url'].endswith(f'/v{self.version}/Waveform-{self.version}-x64-setup.exe'))
         platform = manifest['platforms']['darwin-aarch64']
         self.assertEqual(manifest['version'], self.version)
         self.assertEqual(platform['signature'], 'signature')
@@ -90,6 +105,16 @@ printf dmg > "src-tauri/target/release/bundle/dmg/Waveform_${TEST_VERSION}_aarch
         check = subprocess.run(['shasum', '-a', '256', '-c', 'SHA256SUMS'], cwd=assets,
                                capture_output=True, text=True)
         self.assertEqual(check.returncode, 0, check.stdout + check.stderr)
+
+    def test_mac_only_release_leaves_windows_out(self):
+        result = self.run_release(WAVEFORM_SKIP_WINDOWS='1')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        manifest = json.loads((self.root / 'upload/latest.json').read_text())
+        self.assertEqual(list(manifest['platforms']), ['darwin-aarch64'])
+        self.assertEqual(len(list((self.root / 'upload').iterdir())), 5)
+
+    def test_missing_windows_installer_blocks_upload(self):
+        self.assert_blocked(TEST_MISSING_WINDOWS='1')
 
     def test_duplicate_draft_blocks_upload(self):
         self.assert_blocked(TEST_DUPLICATE='1')

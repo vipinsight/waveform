@@ -60,7 +60,16 @@ The release script checks versions, pushed commit, architecture, credentials,
 and duplicate releases; builds and signs the app; notarises the app and DMG;
 checks signatures; and uploads a draft targeting the exact built commit.
 It includes the DMG, updater archive, detached updater signature, `latest.json`,
-and `SHA256SUMS`. The manifest supports only `darwin-aarch64`.
+and `SHA256SUMS`.
+
+It also adds the Windows beta. CI builds the NSIS installer without any secrets
+(`.github/workflows/windows.yml` runs on every push to `main`); the script finds
+the successful run for the commit it built, starting one if there is none,
+downloads `Waveform_<version>_x64-setup.exe`, signs it for the updater with the
+same key on this Mac, and uploads it as `Waveform-<version>-x64-setup.exe` with
+its `.sig`. The manifest then lists `darwin-aarch64` and `windows-x86_64`. The
+installer is not Authenticode-signed yet, so SmartScreen warns on first run.
+Set `WAVEFORM_SKIP_WINDOWS=1` to release the Mac alone.
 Drafts do not replace the public updater feed. Do not run the release script on
 unreviewed code: build scripts execute on the Mac that holds signing credentials.
 
@@ -79,7 +88,10 @@ unreviewed code: build scripts execute on the Mac that holds signing credentials
    as before, in light and dark, with and without the update dot. Record the
    tested macOS version and chip.
 4. Confirm the app version, DMG name, manifest version, archive URL, signature,
-   and `darwin-aarch64` platform agree. Test on the minimum supported macOS where
+   and `darwin-aarch64` platform agree, and the same for the Windows installer
+   and `windows-x86_64`. On a Windows PC, install it and test hold/release with
+   Right Alt, insertion into another app, the tray menu, and closing and
+   reopening the window. Test on the minimum supported macOS where
    possible; a successful build on newer macOS does not verify macOS 13 support.
 5. Publish the draft as a stable release and mark it latest in GitHub. This is
    the point at which users and the automatic updater can receive it.
