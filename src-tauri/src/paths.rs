@@ -54,6 +54,13 @@ pub fn whisper_dir() -> Option<PathBuf> {
         .or_else(|| models_root().map(|root| root.join("whisper")))
 }
 
+/// TinyASR's language packs and the VAD file they share.
+pub fn tinyasr_dir() -> Option<PathBuf> {
+    std::env::var_os("WAVEFORM_TINYASR_DIR")
+        .map(PathBuf::from)
+        .or_else(|| models_root().map(|root| root.join("tinyasr")))
+}
+
 fn whisper_dir_legacy() -> Option<PathBuf> {
     waveform_home().map(|home| home.join("whisper.cpp"))
 }

@@ -37,6 +37,7 @@ mod settings;
 mod stats;
 mod store;
 mod summary;
+mod tinyasr;
 mod transcribe;
 mod updates;
 mod whisper_cpp;
@@ -141,6 +142,14 @@ pub struct AppState {
     /// a window is the worst possible place to risk that, so this one flag is
     /// kept where it can be read without waiting.
     hide_dock_when_closed: AtomicBool,
+    /// True once the main window's page is loaded and listening; false while
+    /// it loads and while there is no window.
+    main_window_ready: AtomicBool,
+    /// A page the window was asked to open while it was still loading.
+    main_window_pending: StdMutex<Option<(&'static str, serde_json::Value)>>,
+    /// Where the main window was, and how big, when it was last closed, so a
+    /// rebuilt window comes back in the same place. Forgotten on quit.
+    main_window_frame: StdMutex<Option<(tauri::PhysicalPosition<i32>, tauri::PhysicalSize<u32>)>>,
     /// WebKit enumerates input devices; the tray uses this cached list when
     /// Waveform's main window is closed.
     microphones: StdMutex<Vec<MicrophoneDevice>>,
@@ -201,12 +210,102 @@ fn set_dock_icon(app: &tauri::AppHandle, visible: bool) {
 ///
 /// The Dock icon and the window are shown together: an app in the Dock whose
 /// icon does nothing when clicked is worse than one that is not there at all.
+///
+/// The window is built here, on demand, and destroyed when it is closed: its
+/// web process is the largest part of Waveform's memory, and nothing but the
+/// window's own page needs it. Dictation lives in the HUD and meetings in
+/// Rust, so both carry on with no window at all.
 fn present_main_window(app: &tauri::AppHandle) {
     set_dock_icon(app, true);
-    if let Some(window) = app.get_webview_window(MAIN_LABEL) {
-        let _ = window.show();
-        let _ = window.unminimize();
-        let _ = window.set_focus();
+    let window = match app.get_webview_window(MAIN_LABEL) {
+        Some(window) => window,
+        None => match build_main_window(app) {
+            Ok(window) => window,
+            Err(error) => {
+                eprintln!("Could not open the Waveform window: {error}");
+                return;
+            }
+        },
+    };
+    let _ = window.show();
+    let _ = window.unminimize();
+    let _ = window.set_focus();
+}
+
+/// Brings the window up on a particular page, such as settings.
+///
+/// A window that was just built has no page listening yet, so the request is
+/// kept until the page says it is ready (`main_window_ready`) and sent then.
+fn present_main_window_on(app: &tauri::AppHandle, event: &'static str, payload: serde_json::Value) {
+    present_main_window(app);
+    let state = app.state::<AppState>();
+    if state.main_window_ready.load(Ordering::SeqCst) {
+        let _ = app.emit_to(MAIN_LABEL, event, payload);
+    } else if let Ok(mut pending) = state.main_window_pending.lock() {
+        *pending = Some((event, payload));
+    }
+}
+
+/// Builds the main window from its entry in `tauri.conf.json`, which has
+/// `create: false` so that nothing is built until the window is wanted.
+fn build_main_window(app: &tauri::AppHandle) -> tauri::Result<tauri::WebviewWindow> {
+    let config = app
+        .config()
+        .app
+        .windows
+        .iter()
+        .find(|window| window.label == MAIN_LABEL)
+        .cloned()
+        .ok_or(tauri::Error::WindowNotFound)?;
+    app.state::<AppState>()
+        .main_window_ready
+        .store(false, Ordering::SeqCst);
+    let window = WebviewWindowBuilder::from_config(app, &config)?
+        .title(app_display_name())
+        .build()?;
+    // Before it is shown (the config builds it hidden), so it never jumps.
+    let frame = app
+        .state::<AppState>()
+        .main_window_frame
+        .lock()
+        .ok()
+        .and_then(|frame| *frame);
+    if let Some((position, size)) = frame {
+        let _ = window.set_size(size);
+        let _ = window.set_position(position);
+    }
+
+    // Closing destroys the window and its web process; the next
+    // `present_main_window` builds a fresh one. The app itself stays: the HUD
+    // is a window that is never closed, so this is never the last one.
+    let handle = app.clone();
+    window.on_window_event(move |event| {
+        if let WindowEvent::CloseRequested { .. } = event {
+            let state = handle.state::<AppState>();
+            state.main_window_ready.store(false, Ordering::SeqCst);
+            if let Some(window) = handle.get_webview_window(MAIN_LABEL) {
+                if let (Ok(position), Ok(size)) = (window.outer_position(), window.inner_size()) {
+                    if let Ok(mut frame) = state.main_window_frame.lock() {
+                        *frame = Some((position, size));
+                    }
+                }
+            }
+            if state.hide_dock_when_closed.load(Ordering::Relaxed) {
+                set_dock_icon(&handle, false);
+            }
+        }
+    });
+    Ok(window)
+}
+
+/// The window's page has its listeners up: send it anything that was asked of
+/// it while it was loading.
+#[tauri::command]
+fn main_window_ready(app: tauri::AppHandle, state: State<'_, AppState>) {
+    state.main_window_ready.store(true, Ordering::SeqCst);
+    let pending = state.main_window_pending.lock().ok().and_then(|mut slot| slot.take());
+    if let Some((event, payload)) = pending {
+        let _ = app.emit_to(MAIN_LABEL, event, payload);
     }
 }
 
@@ -871,8 +970,7 @@ async fn probe_system_audio(state: State<'_, AppState>) -> Result<String, String
 /// Brings the window up on the live meeting; the meeting panel calls this.
 #[tauri::command]
 async fn show_meetings(app: tauri::AppHandle) -> Result<(), String> {
-    present_main_window(&app);
-    let _ = app.emit_to(MAIN_LABEL, "open-meetings", "show");
+    present_main_window_on(&app, "open-meetings", "show".into());
     Ok(())
 }
 
@@ -1948,6 +2046,9 @@ pub fn run() {
                 drag_origin: Mutex::new(None),
                 quitting_after_stop: AtomicBool::new(false),
                 hide_dock_when_closed: AtomicBool::new(initial.hide_dock_when_closed),
+                main_window_ready: AtomicBool::new(false),
+                main_window_pending: StdMutex::new(None),
+                main_window_frame: StdMutex::new(None),
                 microphones: StdMutex::new(Vec::new()),
                 overlay_hovered_at: AtomicU64::new(0),
                 overlay_hit_region: StdMutex::new(None),
@@ -1974,27 +2075,8 @@ pub fn run() {
                 build_tray(app.handle())?;
             }
 
-            // Closing the window must not end the process: the whole point is
-            // that the shortcut keeps working with no window on screen.
-            if let Some(window) = app.get_webview_window(MAIN_LABEL) {
-                let _ = window.set_title(&app_display_name());
-                let handle = app.handle().clone();
-                window.on_window_event(move |event| {
-                    if let WindowEvent::CloseRequested { api, .. } = event {
-                        api.prevent_close();
-                        if let Some(window) = handle.get_webview_window(MAIN_LABEL) {
-                            let _ = window.hide();
-                        }
-                        let hide_dock = handle
-                            .state::<AppState>()
-                            .hide_dock_when_closed
-                            .load(Ordering::Relaxed);
-                        if hide_dock {
-                            set_dock_icon(&handle, false);
-                        }
-                    }
-                });
-            }
+            // The main window is not built here: `present_main_window` builds
+            // it when it is wanted, so a launch at login costs no web process.
 
             // The Exit event covers a normal quit, but a terminated or crashed
             // app would leave the engine running -- it is a separate process
@@ -2053,6 +2135,7 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             show_main_window,
+            main_window_ready,
             app_version,
             app_name,
             is_dev_build,
@@ -2345,24 +2428,20 @@ fn handle_menu_action(app: &tauri::AppHandle, id: &str) {
     match id {
         "open" => present_main_window(app),
         "settings" => {
-            present_main_window(app);
-            let _ = app.emit_to(MAIN_LABEL, "open-settings", ());
+            present_main_window_on(app, "open-settings", serde_json::Value::Null);
         }
         "microphone-settings" => {
-            present_main_window(app);
-            let _ = app.emit_to(MAIN_LABEL, "open-microphone-settings", ());
+            present_main_window_on(app, "open-microphone-settings", serde_json::Value::Null);
         }
         "model-settings" => {
-            present_main_window(app);
-            let _ = app.emit_to(MAIN_LABEL, "open-model-settings", ());
+            present_main_window_on(app, "open-model-settings", serde_json::Value::Null);
         }
         "toggle-dictation" => {
             let dictation = app.state::<AppState>().dictation.clone();
             tauri::async_runtime::spawn(async move { dictation.toggle_from_app().await });
         }
         "shortcut-settings" => {
-            present_main_window(app);
-            let _ = app.emit_to(MAIN_LABEL, "open-shortcut-settings", ());
+            present_main_window_on(app, "open-shortcut-settings", serde_json::Value::Null);
         }
         "paste-last" => {
             let dictation = app.state::<AppState>().dictation.clone();
@@ -2379,8 +2458,7 @@ fn handle_menu_action(app: &tauri::AppHandle, id: &str) {
                 // After that, recording starts where the user is: the pill
                 // says it is on, and the window stays out of the way.
                 if !settings.lock().await.value().meetings_intro_seen {
-                    present_main_window(&app);
-                    let _ = app.emit_to(MAIN_LABEL, "open-meetings", "record");
+                    present_main_window_on(&app, "open-meetings", "record".into());
                     return;
                 }
                 if let Err(error) = recorder.start("").await {
@@ -2401,8 +2479,7 @@ fn handle_menu_action(app: &tauri::AppHandle, id: &str) {
             });
         }
         "meeting-show" => {
-            present_main_window(app);
-            let _ = app.emit_to(MAIN_LABEL, "open-meetings", "show");
+            present_main_window_on(app, "open-meetings", "show".into());
         }
         "polish" => {
             let dictation = app.state::<AppState>().dictation.clone();

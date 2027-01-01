@@ -3,7 +3,9 @@
 //! Three shapes sit behind one interface. Whisper is whisper.cpp, linked into
 //! this process, and most of the catalogue is one size or quantization of it.
 //! Parakeet serves an OpenAI-compatible HTTP endpoint. Qwen is a Python worker
-//! spoken to over newline-delimited JSON on stdin/stdout.
+//! spoken to over newline-delimited JSON on stdin/stdout. TinyASR is
+//! Telegram's small CPU recognizer, linked in like whisper.cpp, one row per
+//! language pack.
 //!
 //! The worker plumbing is still written for more than one of its kind -- one
 //! reader loop, one pending-job table, one readiness handshake, and a
@@ -165,6 +167,58 @@ pub enum Weights {
     NemoCache,
     /// The Hugging Face hub layout under models/qwen.
     HuggingFace,
+    /// A gzipped TinyASR language pack under models/tinyasr, beside the
+    /// Silero VAD file ([`TINYASR_VAD`]) that every pack needs too.
+    TinyAsrPack(&'static Download),
+}
+
+/// The voice activity model TinyASR loads with every pack. Fetched with the
+/// first pack and kept when a pack is removed: it is 2 MB and shared.
+pub const TINYASR_VAD: Download = Download {
+    file: crate::tinyasr::VAD_FILE,
+    url: "https://huggingface.co/TelegramMessenger/TinyASR/resolve/main/models/silero_vad.onnx.gz",
+    bytes: 1_936_861,
+    sha256: "4f4fd094f7d05a852d037c5c190c91fd2c0b87047f4f788da63ad7322e7fbc13",
+};
+
+/// One TinyASR language pack.
+///
+/// TinyASR publishes no LibriSpeech figure, so `wer` is `None` rather than a
+/// FLEURS number that would sort wrongly against everything else in the
+/// column. Its FLEURS and Common Voice figures are on the card.
+macro_rules! tinyasr {
+    (
+        id: $id:literal,
+        label: $label:literal,
+        file: $file:literal,
+        bytes: $bytes:literal,
+        sha256: $sha256:literal,
+        detail: $detail:literal $(,)?
+    ) => {
+        ModelDefinition {
+            id: $id,
+            short_label: $label,
+            remote_id: $file,
+            engine: Engine::TinyAsr,
+            weights: Weights::TinyAsrPack(&Download {
+                file: $file,
+                url: concat!(
+                    "https://huggingface.co/TelegramMessenger/TinyASR/resolve/main/models/",
+                    $file
+                ),
+                bytes: $bytes,
+                sha256: $sha256,
+            }),
+            group: Group::Other,
+            // Measured: peak footprint after a 25 s clip with the English pack
+            // on an M1 Pro (2027-01-01), 202 MB, including the moment the
+            // gzipped files and their unpacked bytes are both held.
+            memory_mb: 210,
+            card_url: "https://huggingface.co/TelegramMessenger/TinyASR",
+            wer: None,
+            detail: $detail,
+        }
+    };
 }
 
 /// One Whisper entry.
@@ -216,6 +270,8 @@ pub enum Engine {
     Qwen,
     /// whisper.cpp, linked into this process rather than run beside it.
     WhisperCpp,
+    /// TinyASR, linked in the same way, on the CPU.
+    TinyAsr,
 }
 
 /// How an engine is reached, which is what every "is it installed?" and "how
@@ -231,10 +287,14 @@ enum Runtime {
     Worker(&'static WorkerSpec),
     /// Compiled in. Nothing to install, nothing to launch.
     InProcess,
+    /// TinyASR, also compiled in; kept apart from `InProcess` because it holds
+    /// a different kind of loaded model.
+    TinyAsr,
 }
 
 /// Every model the app knows about, in the order the interface lists them:
-/// Parakeet and Qwen first, then Whisper lightest-first within each group.
+/// Parakeet and Qwen first, then TinyASR's packs, then Whisper lightest-first
+/// within each group.
 ///
 /// Whisper still fills most of the table because whisper.cpp is the only engine
 /// that needs nothing installed alongside the app -- no interpreter, no virtual
@@ -255,7 +315,10 @@ pub const MODELS: &[ModelDefinition] = &[
         engine: Engine::Nemo,
         weights: Weights::NemoCache,
         group: Group::Other,
-        memory_mb: 2_600,
+        // Measured, not estimated: peak footprint of `nemo-speech serve` on
+        // Metal after a 25 s clip, the longest piece the app sends, on an
+        // M1 Pro (2027-01-01). The old 2,600 was a guess three times too high.
+        memory_mb: 800,
         card_url: "https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3",
         wer: Some(1.93),
         detail: "25 European languages.",
@@ -271,6 +334,38 @@ pub const MODELS: &[ModelDefinition] = &[
         card_url: "https://huggingface.co/Qwen/Qwen3-ASR-0.6B",
         wer: Some(2.11),
         detail: "52 languages, strongest on Chinese.",
+    },
+    tinyasr! {
+        id: "tinyasr-en-ru-uk",
+        label: "TinyASR · English, Russian, Ukrainian",
+        file: "en-ru-uk.tzf.gz",
+        bytes: 33_400_935,
+        sha256: "5215d4e6c90b9c119f1267862d83833ba5b6ea9c28c5df4ebefe4265e26f2f53",
+        detail: "Telegram's 33 MB model, on the CPU.",
+    },
+    tinyasr! {
+        id: "tinyasr-en-es-it-pt",
+        label: "TinyASR · English, Spanish, Italian, Portuguese",
+        file: "en-es-it-pt.tzf.gz",
+        bytes: 32_201_841,
+        sha256: "7f2dcfcf16abd076769291aff538afa48ae08697c1ec69b90c7b9896f28b2e20",
+        detail: "Telegram's 32 MB model, on the CPU.",
+    },
+    tinyasr! {
+        id: "tinyasr-fr-de",
+        label: "TinyASR · French, German",
+        file: "fr-de.tzf.gz",
+        bytes: 32_274_593,
+        sha256: "bad824503ae2250abab9004e36e863746e540209e01200a2294314e185a6b226",
+        detail: "Telegram's 32 MB model, on the CPU.",
+    },
+    tinyasr! {
+        id: "tinyasr-hi-mr-ur",
+        label: "TinyASR · Hindi, Marathi, Urdu",
+        file: "hi-mr-ur.tzf.gz",
+        bytes: 31_845_582,
+        sha256: "e3e961db0dfb0fc7508b70015280a1e7aae97d5a458840ca08b7d475e59a94ed",
+        detail: "Telegram's 32 MB model, on the CPU.",
     },
     whisper! {
         id: "whisper-cpp-tiny",
@@ -450,7 +545,7 @@ pub const MODELS: &[ModelDefinition] = &[
 /// and one of the two models it fetches on a first run, so a skipped wizard
 /// still lands on weights that are likely already on the disk. A stored
 /// `modelId` always wins, so existing settings files keep their model.
-pub const DEFAULT_MODEL_ID: &str = "parakeet-tdt-0.6b-v3";
+pub const DEFAULT_MODEL_ID: &str = "tinyasr-en-ru-uk";
 
 /// Everything that differs between the two Python engines.
 ///
@@ -480,6 +575,7 @@ fn runtime(engine: Engine) -> Runtime {
         Engine::Nemo => Runtime::Http,
         Engine::Qwen => Runtime::Worker(&QWEN_WORKER),
         Engine::WhisperCpp => Runtime::InProcess,
+        Engine::TinyAsr => Runtime::TinyAsr,
     }
 }
 
@@ -491,7 +587,7 @@ fn runtime(engine: Engine) -> Runtime {
 #[cfg_attr(not(test), allow(dead_code))]
 fn downloadable(definition: &ModelDefinition) -> Option<&'static Download> {
     match definition.weights {
-        Weights::GgmlFile(spec) => Some(spec),
+        Weights::GgmlFile(spec) | Weights::TinyAsrPack(spec) => Some(spec),
         Weights::NemoCache | Weights::HuggingFace => None,
     }
 }
@@ -501,6 +597,7 @@ fn downloadable(definition: &ModelDefinition) -> Option<&'static Download> {
 fn install_bytes(definition: &ModelDefinition) -> Option<u64> {
     match definition.weights {
         Weights::GgmlFile(spec) => Some(spec.bytes),
+        Weights::TinyAsrPack(spec) => Some(spec.bytes + TINYASR_VAD.bytes),
         Weights::NemoCache => Some(crate::install::PARAKEET_INSTALL_BYTES),
         Weights::HuggingFace => Some(crate::install::QWEN_INSTALL_BYTES),
     }
@@ -598,6 +695,8 @@ pub struct ModelServer {
     /// transcribing. Held behind an `Arc` so a phrase in flight keeps the
     /// model alive even if the selection changes underneath it.
     whisper_cpp: Mutex<Option<Arc<whisper_rs::WhisperContext>>>,
+    /// Loaded TinyASR pack, held the same way as `whisper_cpp`.
+    tinyasr: Mutex<Option<Arc<::tinyasr::Models>>>,
     /// Which model's weights are being fetched, if any. One at a time: two
     /// writers at one partial file would interleave into something that only
     /// fails its checksum after the whole transfer.
@@ -633,6 +732,7 @@ impl ModelServer {
             worker: Mutex::new(None),
             parakeet: Mutex::new(None),
             whisper_cpp: Mutex::new(None),
+            tinyasr: Mutex::new(None),
             downloading: Mutex::new(None),
             cancel_download: AtomicBool::new(false),
             pending: Arc::new(Mutex::new(Vec::new())),
@@ -682,7 +782,7 @@ impl ModelServer {
                 self.find_worker_runtime(spec).is_some() && self.worker_script(spec).is_file()
             }
             // Linked into this binary, so it is installed wherever the app is.
-            Runtime::InProcess => true,
+            Runtime::InProcess | Runtime::TinyAsr => true,
         }
     }
 
@@ -739,6 +839,7 @@ impl ModelServer {
                 .map(|state| state.ready && state.engine == definition.engine)
                 .unwrap_or(false),
             Runtime::InProcess => self.whisper_cpp.lock().await.is_some(),
+            Runtime::TinyAsr => self.tinyasr.lock().await.is_some(),
         };
         if ready {
             // Already running: nothing changed, so nothing is announced. Every
@@ -770,6 +871,7 @@ impl ModelServer {
                 self.start_worker(spec, definition, &id).await?
             }
             Runtime::InProcess => self.start_whisper_cpp(definition, &id).await?,
+            Runtime::TinyAsr => self.start_tinyasr(definition, &id).await?,
         }
 
         self.emit_stage("ready", &format!("{} ready", definition.short_label), &id)
@@ -796,6 +898,7 @@ impl ModelServer {
         // couple of hundred megabytes to four gigabytes of this process's own
         // memory, depending on which size is loaded.
         self.whisper_cpp.lock().await.take();
+        self.tinyasr.lock().await.take();
         *self.engine_pid.lock().await = None;
         for (_, sender) in self.pending.lock().await.drain(..) {
             let _ = sender.send(Err("Speech model changed.".into()));
@@ -809,6 +912,9 @@ impl ModelServer {
     /// holds its own handle, so the weights then live until it finishes.
     pub fn drop_in_process_now(&self) {
         if let Ok(mut slot) = self.whisper_cpp.try_lock() {
+            slot.take();
+        }
+        if let Ok(mut slot) = self.tinyasr.try_lock() {
             slot.take();
         }
     }
@@ -838,6 +944,7 @@ impl ModelServer {
             Runtime::Http => self.transcribe_parakeet(wav, language).await,
             Runtime::Worker(spec) => self.transcribe_worker(spec, wav, language, prompt).await,
             Runtime::InProcess => self.transcribe_whisper_cpp(wav, language, prompt).await,
+            Runtime::TinyAsr => self.transcribe_tinyasr(wav, language).await,
         }
     }
 
@@ -885,6 +992,43 @@ impl ModelServer {
         tokio::task::spawn_blocking(move || {
             let audio = crate::whisper_cpp::decode_wav(&wav)?;
             crate::whisper_cpp::transcribe(&context, &audio, &language, &prompt)
+        })
+        .await
+        .map_err(|error| format!("Transcription panicked: {error}"))?
+    }
+
+    /// Loads a TinyASR pack into this process, on a blocking thread for the
+    /// same reason as whisper.cpp.
+    async fn start_tinyasr(&self, definition: &ModelDefinition, id: &str) -> Result<(), String> {
+        if let Some(mut previous) = self.worker.lock().await.take() {
+            let _ = previous.child.kill().await;
+        }
+        self.emit_stage("loading", "Loading TinyASR…", id).await;
+
+        let file = definition.remote_id;
+        let models = tokio::task::spawn_blocking(move || crate::tinyasr::load(file))
+            .await
+            .map_err(|error| format!("Loading TinyASR panicked: {error}"))??;
+        *self.tinyasr.lock().await = Some(Arc::new(models));
+        *self.engine_pid.lock().await = None;
+        Ok(())
+    }
+
+    async fn transcribe_tinyasr(
+        &self,
+        wav: Vec<u8>,
+        language: &str,
+    ) -> Result<String, String> {
+        let models = self
+            .tinyasr
+            .lock()
+            .await
+            .clone()
+            .ok_or("TinyASR is not loaded.")?;
+        let language = language.to_string();
+        tokio::task::spawn_blocking(move || {
+            let audio = crate::whisper_cpp::decode_wav_at(&wav, crate::tinyasr::SAMPLE_RATE)?;
+            crate::tinyasr::transcribe(&models, &audio, &language)
         })
         .await
         .map_err(|error| format!("Transcription panicked: {error}"))?
@@ -1208,7 +1352,19 @@ impl ModelServer {
         self.cancel_download.store(false, Ordering::SeqCst);
 
         let outcome = match definition.weights {
-            Weights::GgmlFile(spec) => self.fetch(spec, definition, id).await,
+            Weights::GgmlFile(spec) => match crate::whisper_cpp::weights_dir() {
+                Some(dir) => self.fetch(spec, &dir, definition, id).await,
+                None => Err("Could not work out where Whisper's weights live.".into()),
+            },
+            Weights::TinyAsrPack(spec) => match crate::tinyasr::weights_dir() {
+                // The VAD first: it is small, and a pack without it cannot load.
+                // `fetch` leaves a file already there alone.
+                Some(dir) => match self.fetch(&TINYASR_VAD, &dir, definition, id).await {
+                    Ok(()) => self.fetch(spec, &dir, definition, id).await,
+                    Err(error) => Err(error),
+                },
+                None => Err("Could not work out where TinyASR's weights live.".into()),
+            },
             Weights::NemoCache => self.install_parakeet(definition, id).await,
             Weights::HuggingFace => self.install_qwen(definition, id).await,
         };
@@ -1309,17 +1465,15 @@ impl ModelServer {
     async fn fetch(
         &self,
         spec: &Download,
+        dir: &Path,
         definition: &ModelDefinition,
         id: &str,
     ) -> Result<(), String> {
-        let dir = crate::whisper_cpp::weights_dir()
-            .ok_or("Could not work out where Whisper's weights live.")?;
-
         let (sender, mut receiver) = tokio::sync::mpsc::unbounded_channel();
         let report = move |fraction: f32| {
             let _ = sender.send(fraction);
         };
-        let download = crate::download::fetch(spec, &dir, &report, &self.cancel_download);
+        let download = crate::download::fetch(spec, dir, &report, &self.cancel_download);
         tokio::pin!(download);
 
         loop {
@@ -1381,6 +1535,16 @@ fn remove_downloaded_weights(id: &str) -> Result<(), String> {
             .flatten()
             {
                 let path = dir.join(spec.file);
+                if path.is_file() {
+                    std::fs::remove_file(&path).map_err(|error| {
+                        format!("Could not delete {}: {error}", definition.short_label)
+                    })?;
+                }
+            }
+        }
+        Weights::TinyAsrPack(spec) => {
+            // The pack only: the VAD beside it is shared by every pack.
+            if let Some(path) = crate::tinyasr::weights_path(spec.file) {
                 if path.is_file() {
                     std::fs::remove_file(&path).map_err(|error| {
                         format!("Could not delete {}: {error}", definition.short_label)
@@ -1452,6 +1616,11 @@ fn weights_present(definition: &ModelDefinition) -> bool {
         Weights::GgmlFile(spec) => crate::whisper_cpp::weights_path(spec.file)
             .map(|path| path.is_file())
             .unwrap_or(false),
+        Weights::TinyAsrPack(spec) => [spec.file, TINYASR_VAD.file].iter().all(|file| {
+            crate::tinyasr::weights_path(file)
+                .map(|path| path.is_file())
+                .unwrap_or(false)
+        }),
     }
 }
 
@@ -1470,6 +1639,7 @@ mod tests {
     /// Kept in step with scripts/setup-whisper-cpp.sh, which fetches the same
     /// files for a checkout.
     const GGML_HOST: &str = "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/";
+    const TINYASR_HOST: &str = "https://huggingface.co/TelegramMessenger/TinyASR/resolve/main/models/";
 
     /// The point of the whole download path: a model can be had without a
     /// terminal exactly when its weights are a single file, which is every
@@ -1477,7 +1647,7 @@ mod tests {
     #[test]
     fn only_the_ggml_weights_download_themselves() {
         for definition in MODELS.iter() {
-            let expected = definition.engine == Engine::WhisperCpp;
+            let expected = matches!(definition.engine, Engine::WhisperCpp | Engine::TinyAsr);
             assert_eq!(
                 downloadable(definition).is_some(),
                 expected,
@@ -1498,7 +1668,11 @@ mod tests {
             let Some(spec) = downloadable(definition) else {
                 continue;
             };
-            assert_eq!(spec.url, format!("{GGML_HOST}{}", spec.file));
+            let host = match definition.engine {
+                Engine::TinyAsr => TINYASR_HOST,
+                _ => GGML_HOST,
+            };
+            assert_eq!(spec.url, format!("{host}{}", spec.file));
             assert_eq!(spec.file, definition.remote_id);
             assert_eq!(spec.sha256.len(), 64, "{}", definition.id);
             assert!(spec.sha256.chars().all(|c| c.is_ascii_hexdigit()));
@@ -1510,7 +1684,9 @@ mod tests {
             );
             seen.push(spec.sha256);
         }
-        assert_eq!(seen.len(), 14, "every Whisper size should be downloadable");
+        assert_eq!(seen.len(), 18, "every Whisper size and TinyASR pack should be downloadable");
+        assert!(!seen.contains(&TINYASR_VAD.sha256));
+        assert_eq!(TINYASR_VAD.url, format!("{TINYASR_HOST}{}", TINYASR_VAD.file));
     }
 
     /// Ids reach this table from disk and from the interface, and both resolve
@@ -1543,6 +1719,11 @@ mod tests {
                 Weights::GgmlFile(_) => assert!(
                     downloadable(definition).is_some(),
                     "{} should be a file the app can fetch",
+                    definition.id
+                ),
+                Weights::TinyAsrPack(_) => assert!(
+                    crate::tinyasr::weights_dir().is_some(),
+                    "{} should resolve a TinyASR directory",
                     definition.id
                 ),
                 Weights::NemoCache => assert!(
@@ -1616,6 +1797,11 @@ mod tests {
                 "{} does not link a Hugging Face page",
                 definition.id
             );
+            // TinyASR publishes FLEURS and Common Voice, not LibriSpeech.
+            if definition.engine == Engine::TinyAsr {
+                assert!(definition.wer.is_none(), "{} has no LibriSpeech figure", definition.id);
+                continue;
+            }
             let wer = definition
                 .wer
                 .unwrap_or_else(|| panic!("{} has no word error rate", definition.id));

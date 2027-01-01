@@ -43,7 +43,18 @@ export function isSpeechLanguage(value: unknown): value is SpeechLanguageCode {
  * Whether a speech engine can hear `code` at all. Parakeet's 25 languages are
  * all European, so for Hindi and Hinglish it can only guess at English words.
  */
-export function engineHearsLanguage(engine: string, code: string): boolean {
+export function engineHearsLanguage(
+  engine: string,
+  code: string,
+  languages?: readonly string[],
+): boolean {
+  // A TinyASR pack hears its own few languages. Hinglish reaches it as English,
+  // or as Hindi that is then romanised.
+  if (languages) {
+    if (code === "") return true;
+    if (code === "hinglish") return languages.includes("en") || languages.includes("hi");
+    return languages.includes(code);
+  }
   return !(engine === "nemo" && (code === "hi" || code === "hinglish"));
 }
 

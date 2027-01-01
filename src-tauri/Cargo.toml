@@ -49,6 +49,10 @@ tokio = { version = "1", features = ["fs", "process", "io-util", "time", "sync",
 cpal = "0.18"
 # FFTs for the meeting mixdown's echo canceller; see echo.rs.
 realfft = "3"
+# Telegram's TinyASR: small INT4 language packs, CPU only, no dependencies.
+# Its packs arrive gzipped; flate2 unpacks them at load.
+tinyasr = "0.1"
+flate2 = "1"
 # llama.cpp hands back tokens, not characters, and a multi-byte character can
 # arrive split across two of them. This is the decoder its own API takes.
 encoding_rs = "0.8"
@@ -66,13 +70,13 @@ rphonetic = "4.0.2"
 # runtime to install. Both crates vendor ggml.
 [target.'cfg(target_os = "macos")'.dependencies]
 whisper-rs = { version = "0.16", default-features = false, features = ["metal"] }
-llama-cpp-2 = { version = "0.1.156", default-features = false, features = ["metal"] }
+llama-cpp-2 = { version = "0.1.161", default-features = false, features = ["metal"] }
 # Reaches AppKit directly to make the HUD a non-activating panel; see panel.rs.
 objc2 = "0.6"
 
 [target.'cfg(not(target_os = "macos"))'.dependencies]
 whisper-rs = { version = "0.16", default-features = false }
-llama-cpp-2 = { version = "0.1.156", default-features = false }
+llama-cpp-2 = { version = "0.1.161", default-features = false }
 
 # The Windows half of what the Swift helpers and AppKit do on a Mac: the
 # keyboard hook, synthetic Ctrl+V, the clipboard, and the HUD's window styles.

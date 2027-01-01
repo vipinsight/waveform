@@ -8,7 +8,11 @@ import {
   ladderIndexOf,
   ladderRung,
 } from "../src/shared/model-ladder";
-import { DEFAULT_SPEECH_MODEL_ID, getSpeechModel } from "../src/shared/models";
+import {
+  DEFAULT_SPEECH_MODEL_ID,
+  defaultSpeechModelFor,
+  getSpeechModel,
+} from "../src/shared/models";
 import type { ModelFit } from "../src/shared/contracts";
 
 /**
@@ -48,6 +52,9 @@ describe("the speed/accuracy ladder", () => {
       const above = MODEL_LADDER[at]!.id;
       // Lower WER is better, so accuracy rising means this falling.
       expect(factOf(above, "wer")).toBeLessThan(factOf(below, "wer"));
+      // Parakeet, the top rung, breaks the memory climb: measured, it needs
+      // less than Large v3 Q5's estimate. Among Whisper sizes it holds.
+      if (getSpeechModel(above).engine !== "whisper-cpp") continue;
       expect(factOf(above, "memory_mb")).toBeGreaterThan(factOf(below, "memory_mb"));
     }
   });
@@ -121,7 +128,7 @@ describe("the speed/accuracy ladder", () => {
  * dictation waited on a download of a model nobody had chosen.
  */
 describe("the default model", () => {
-  it("is the model the wizard recommends", () => {
-    expect(DEFAULT_SPEECH_MODEL_ID).toBe(DEFAULT_LADDER_MODEL_ID);
+  it("is the model the wizard starts an English first run on", () => {
+    expect(DEFAULT_SPEECH_MODEL_ID).toBe(defaultSpeechModelFor("en"));
   });
 });

@@ -1,6 +1,7 @@
 /**
  * Every model the interface knows about, in the order the models page lists
- * them: Parakeet and Qwen first, then Whisper lightest-first within each group.
+ * them: Parakeet and Qwen first, then TinyASR's language packs, then Whisper
+ * lightest-first within each group.
  *
  * Whisper fills most of it because whisper.cpp is linked into the app, so each
  * size and quantization of it is a model the app can fetch by itself.
@@ -26,6 +27,36 @@ export const SPEECH_MODELS = [
     label: "Qwen3-ASR 0.6B",
     modelId: "Qwen/Qwen3-ASR-0.6B",
     engine: "qwen",
+  },
+  // A TinyASR pack hears only its own few languages, so each says which.
+  // Auto-detect picks among them.
+  {
+    id: "tinyasr-en-ru-uk",
+    label: "TinyASR · English, Russian, Ukrainian",
+    modelId: "en-ru-uk.tzf.gz",
+    engine: "tinyasr",
+    languages: ["en", "ru", "uk"],
+  },
+  {
+    id: "tinyasr-en-es-it-pt",
+    label: "TinyASR · English, Spanish, Italian, Portuguese",
+    modelId: "en-es-it-pt.tzf.gz",
+    engine: "tinyasr",
+    languages: ["en", "es", "it", "pt"],
+  },
+  {
+    id: "tinyasr-fr-de",
+    label: "TinyASR · French, German",
+    modelId: "fr-de.tzf.gz",
+    engine: "tinyasr",
+    languages: ["fr", "de"],
+  },
+  {
+    id: "tinyasr-hi-mr-ur",
+    label: "TinyASR · Hindi, Marathi, Urdu",
+    modelId: "hi-mr-ur.tzf.gz",
+    engine: "tinyasr",
+    languages: ["hi", "mr", "ur"],
   },
   { id: "whisper-cpp-tiny", label: "Whisper Tiny", modelId: "ggml-tiny.bin", engine: "whisper-cpp" },
   { id: "whisper-cpp-base", label: "Whisper Base", modelId: "ggml-base.bin", engine: "whisper-cpp" },
@@ -108,17 +139,31 @@ export type SpeechEngine = SpeechModelDefinition["engine"];
  *
  * Named rather than "the first entry", because the table is ordered for the
  * models page to read, not by recommendation. Parakeet is the setup wizard's
- * recommendation and one of the two models it fetches on a first run, so
- * skipping the wizard lands on weights that are likely already on the disk.
- * Large v3 Turbo · Q5 was the answer here before Parakeet could be installed
- * without a terminal, and Small before that.
+ * The English TinyASR pack: the wizard fetches it on a first run in English,
+ * so skipping the wizard lands on weights that are likely already on the
+ * disk. Parakeet was the answer here before TinyASR, Large v3 Turbo · Q5
+ * before Parakeet could be installed without a terminal, and Small before
+ * that.
  *
  * Settings files store the model they were written with, so an existing user
  * keeps theirs; this only reaches a new install or an unrecognised id.
- * Kept equal to `DEFAULT_LADDER_MODEL_ID` by a test; not imported from it,
- * because the ladder imports this module.
+ * Kept equal to `defaultSpeechModelFor("en")` by a test.
  */
-export const DEFAULT_SPEECH_MODEL_ID: SpeechModelId = "parakeet-tdt-0.6b-v3";
+export const DEFAULT_SPEECH_MODEL_ID: SpeechModelId = "tinyasr-en-ru-uk";
+
+/**
+ * The TinyASR pack a first run starts on for a speech language, or `null`
+ * where no pack is the default and the wizard's ladder still chooses.
+ *
+ * English (and detection) gets the English pack, Hindi the Hindi one. Both
+ * are about 35 MB and fit any Mac. Hinglish is left to the ladder: no pack
+ * has English and Hindi together, so mixed sentences need Whisper or Qwen.
+ */
+export function defaultSpeechModelFor(language: string): SpeechModelId | null {
+  if (language === "hi") return "tinyasr-hi-mr-ur";
+  if (language === "" || language === "en") return "tinyasr-en-ru-uk";
+  return null;
+}
 
 export function isSpeechModelId(value: unknown): value is SpeechModelId {
   return SPEECH_MODELS.some(({ id }) => id === value);
