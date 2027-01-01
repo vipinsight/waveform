@@ -1,3 +1,5 @@
+import { IS_WINDOWS } from "./platform";
+
 /**
  * Modifier keys that can act as a push-to-talk trigger.
  *
@@ -45,8 +47,7 @@ const WINDOWS_NAMES: Partial<Record<HotkeyBinding["id"], Pick<HotkeyBinding, "la
   "left-option": { label: "Left Alt", glyph: "Alt", short: "" },
 };
 
-export const IS_WINDOWS =
-  typeof navigator !== "undefined" && /Windows/i.test(navigator.userAgent ?? "");
+export { IS_WINDOWS };
 
 export const HOTKEY_BINDINGS: readonly HotkeyBinding[] = IS_WINDOWS
   ? MAC_HOTKEY_BINDINGS.filter(({ id }) => id !== "fn").map((binding) => ({

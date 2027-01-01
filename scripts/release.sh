@@ -123,39 +123,86 @@ xcrun stapler validate "$DMG"
 spctl --assess --type open --context context:primary-signature "$DMG"
 [ -z "$(git status --porcelain)" ] || fail "the build changed tracked source or created untracked files"
 
-# ------------------------------------------------------------------- manifest
-
-# Only darwin-aarch64. Waveform needs an Apple Silicon Mac, and a platform in
-# this file is a promise that an update exists for it.
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT HUP INT TERM
+
+# -------------------------------------------------------------------- windows
+
+# The Windows installer is built by CI (.github/workflows/windows.yml), which
+# has no secrets: it needs no Apple certificate, and the update key stays on
+# this Mac. It is signed for the updater here, after it is downloaded -- the
+# same key, the same place, as the Mac tarball. Set WAVEFORM_SKIP_WINDOWS=1 to
+# release the Mac alone.
+WIN_ASSET=""
+if [ "${WAVEFORM_SKIP_WINDOWS:-}" != "1" ]; then
+  echo "release: fetching the Windows installer CI built from $COMMIT"
+  RUN="$(gh run list --repo "$REPO" --workflow windows.yml --commit "$COMMIT" \
+    --status success --limit 1 --json databaseId --jq '.[0].databaseId // empty')" \
+    || fail "cannot list Windows builds; check GitHub CLI access"
+  if [ -z "$RUN" ]; then
+    # Usually there is one already: the workflow runs on every push to main.
+    echo "release: no finished Windows build for $COMMIT; starting one"
+    gh workflow run windows.yml --repo "$REPO" --ref "$BRANCH" \
+      || fail "could not start the Windows build"
+    for _ in 1 2 3 4 5 6 7 8 9 10 11 12; do
+      sleep 5
+      RUN="$(gh run list --repo "$REPO" --workflow windows.yml --commit "$COMMIT" \
+        --limit 1 --json databaseId --jq '.[0].databaseId // empty')" || RUN=""
+      [ -z "$RUN" ] || break
+    done
+    [ -n "$RUN" ] || fail "the Windows build did not start"
+    gh run watch "$RUN" --repo "$REPO" --exit-status >/dev/null \
+      || fail "the Windows build failed; see run $RUN"
+  fi
+  gh run download "$RUN" --repo "$REPO" --name waveform-windows-installer --dir "$WORK/windows" \
+    || fail "could not download the Windows installer from run $RUN"
+  WIN_EXE="$WORK/windows/Waveform_${VERSION}_x64-setup.exe"
+  [ -f "$WIN_EXE" ] || fail "no Windows installer for $VERSION in run $RUN"
+  WIN_ASSET="Waveform-${VERSION}-x64-setup.exe"
+  mv "$WIN_EXE" "$WORK/$WIN_ASSET"
+  # -f names the key file; with the key also in the environment the CLI
+  # refuses to choose between them.
+  env -u TAURI_SIGNING_PRIVATE_KEY pnpm exec tauri signer sign -f "$KEY" "$WORK/$WIN_ASSET" >/dev/null \
+    || fail "could not sign the Windows installer for the updater"
+  [ -s "$WORK/$WIN_ASSET.sig" ] || fail "no updater signature for the Windows installer"
+fi
+
+# ------------------------------------------------------------------- manifest
+
+# darwin-aarch64, and windows-x86_64 unless it was skipped. A platform in this
+# file is a promise that an update exists for it.
 ASSET="Waveform_${VERSION}.app.tar.gz"
 cp "$TARBALL" "$WORK/$ASSET"
 cp "$SIGNATURE" "$WORK/$ASSET.sig"
 cp "$DMG" "$WORK/$(basename "$DMG")"
 
 VERSION="$VERSION" REPO="$REPO" ASSET="$ASSET" SIGNATURE="$SIGNATURE" \
+  WORK="$WORK" WIN_ASSET="$WIN_ASSET" \
   python3 - "$WORK/latest.json" <<'PY'
 import json, os, sys, datetime
 
 path = sys.argv[1]
 version = os.environ["VERSION"]
+base = f"https://github.com/{os.environ['REPO']}/releases/download/v{version}"
 with open(os.environ["SIGNATURE"]) as handle:
     signature = handle.read().strip()
+
+platforms = {
+    "darwin-aarch64": {"signature": signature, "url": f"{base}/{os.environ['ASSET']}"},
+}
+windows = os.environ["WIN_ASSET"]
+if windows:
+    with open(os.path.join(os.environ["WORK"], windows + ".sig")) as handle:
+        platforms["windows-x86_64"] = {
+            "signature": handle.read().strip(),
+            "url": f"{base}/{windows}",
+        }
 
 manifest = {
     "version": version,
     "notes": f"See https://github.com/{os.environ['REPO']}/releases/tag/v{version}",
     "pub_date": datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds"),
-    "platforms": {
-        "darwin-aarch64": {
-            "signature": signature,
-            "url": (
-                f"https://github.com/{os.environ['REPO']}/releases/download/"
-                f"v{version}/{os.environ['ASSET']}"
-            ),
-        }
-    },
+    "platforms": platforms,
 }
 with open(path, "w") as handle:
     json.dump(manifest, handle, indent=2)
@@ -164,7 +211,8 @@ PY
 
 (
   cd "$WORK"
-  shasum -a 256 "$(basename "$DMG")" "$ASSET" "$ASSET.sig" latest.json > SHA256SUMS
+  shasum -a 256 "$(basename "$DMG")" "$ASSET" "$ASSET.sig" \
+    ${WIN_ASSET:+"$WIN_ASSET" "$WIN_ASSET.sig"} latest.json > SHA256SUMS
 )
 
 # ----------------------------------------------------------------- draft
@@ -195,6 +243,7 @@ gh release create "v$VERSION" \
   "$DMG" \
   "$WORK/$ASSET" \
   "$WORK/$ASSET.sig" \
+  ${WIN_ASSET:+"$WORK/$WIN_ASSET" "$WORK/$WIN_ASSET.sig"} \
   "$WORK/SHA256SUMS" \
   "$WORK/latest.json"
 

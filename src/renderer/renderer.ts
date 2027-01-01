@@ -24,6 +24,7 @@ import {
   isHotkeyBindingId,
   type HotkeyBindingId,
 } from "../shared/hotkeys";
+import { OS_NAME, THIS_DEVICE } from "../shared/platform";
 import {
   defaultSpeechModelFor,
   getSpeechModel,
@@ -395,7 +396,45 @@ function bindDevReset(): void {
   });
 }
 
+/**
+ * Rewords the page's fixed text for Windows. The HTML is written for the Mac;
+ * the few lines that name macOS features are replaced outright, and the rest
+ * only need the machine's name changed.
+ */
+function applyPlatformWording(): void {
+  if (!IS_WINDOWS) return;
+  const set = (selector: string, text: string) => {
+    const target = document.querySelector<HTMLElement>(selector);
+    if (target) target.textContent = text;
+  };
+  set(
+    ".onboard-hint",
+    "If the microphone stays off, turn on Settings › Privacy & security › Microphone › Let desktop apps access your microphone.",
+  );
+  set('.wizard-step[data-step="permissions"] h1', "One switch, then you're in");
+  set(
+    '.wizard-step[data-step="permissions"] .lede',
+    "Windows may ask once for the microphone. This page moves on by itself when it is on.",
+  );
+  set(
+    "#meeting-intro-lede",
+    "In the Windows beta, meetings record your microphone only, not what the computer plays. Recording starts right away.",
+  );
+  set(".about-copy", "Local voice transcription. Your voice stays on this PC.");
+
+  const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+  for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+    const before = node.nodeValue ?? "";
+    const after = before
+      .replace(/\bthis Mac\b/g, "this PC")
+      .replace(/\byour Mac\b/g, "your PC")
+      .replace(/\bin macOS\b/g, "in Windows");
+    if (after !== before) node.nodeValue = after;
+  }
+}
+
 async function bootstrap(): Promise<void> {
+  applyPlatformWording();
   populateSelects();
   wireEvents();
   renderActivityPlaceholder();
@@ -907,7 +946,7 @@ function renderModelKinds(): void {
 
   const local = settings.polishEngine === "local";
   element.polishKindCurrent.textContent = local
-    ? `${polishModelLabel(settings.localModelId)}, on this Mac`
+    ? `${polishModelLabel(settings.localModelId)}, on ${THIS_DEVICE}`
     : `${settings.openRouterModel}, through OpenRouter`;
   const level = settings.polishLevel;
   const missing = local
@@ -1181,7 +1220,7 @@ function renderAiStatus(status: AiStatus): void {
   const ready = status.engine === "local" ? status.localReady : status.hasApiKey;
   const local = status.engine === "local";
   element.polishBlockerText.textContent = local
-    ? `Active needs ${polishModelLabel(status.localModelId)} on this Mac.`
+    ? `Active needs ${polishModelLabel(status.localModelId)} on ${THIS_DEVICE}.`
     : "Active needs an OpenRouter key.";
   element.polishBlockerAction.textContent = local ? "Download it" : "Add a key";
   element.polishLevelHint.hidden = ready;
@@ -1476,10 +1515,14 @@ function setupSteps(): SetupStep[] {
       id: "microphone",
       done: status?.microphone === "granted",
       title: "Let Waveform hear you",
-      detail: "Microphone — macOS will ask, and the audio stays on this Mac",
+      detail: `Microphone — ${OS_NAME} will ask, and the audio stays on ${THIS_DEVICE}`,
       action: "Allow",
       label: "microphone access",
     },
+    // Windows asks for neither: a keyboard hook and synthetic keys need no
+    // grant there, and the helper reports both as on. Rows that can only
+    // ever show a tick are noise.
+    ...(IS_WINDOWS ? [] : [
     {
       id: "accessibility",
       done: status?.accessibility === true,
@@ -1496,6 +1539,7 @@ function setupSteps(): SetupStep[] {
       action: "Allow",
       label: "Input Monitoring",
     },
+    ]),
     {
       id: "model",
       done: modelInstalled,
@@ -2476,7 +2520,7 @@ function renderEmptyState(): void {
   }
 
   element.emptyHeadline.textContent = "Your words will land here.";
-  element.emptyHint.textContent = `Hold ${glyph} anywhere in macOS and speak. Release to transcribe, or tap twice to keep listening.`;
+  element.emptyHint.textContent = `Hold ${glyph} anywhere in ${OS_NAME} and speak. Release to transcribe, or tap twice to keep listening.`;
 }
 
 /** The setup checklist above the list, until dictation works. */
@@ -2572,7 +2616,7 @@ function renderShortcutCard(): void {
   hint.append(
     text("Hold "),
     key(hotkeyKeycap(binding)),
-    text(" anywhere in macOS to dictate, or tap twice to keep listening."),
+    text(` anywhere in ${OS_NAME} to dictate, or tap twice to keep listening.`),
   );
 }
 
@@ -3490,7 +3534,7 @@ function showDropHint(event: DragEvent, title: string): void {
     notAudio ? "Only audio files can be transcribed" : title,
     notAudio
       ? "WAV, MP3, M4A, and other formats WebKit can decode."
-      : "The audio stays on this Mac.",
+      : `The audio stays on ${THIS_DEVICE}.`,
   );
 }
 
@@ -4165,7 +4209,9 @@ function renderWizardChecklist(): void {
   // A Continue that is greyed out with no reason beside it is a dead end.
   element.wizardPermissionsNote.textContent =
     outstanding.length === 0
-      ? "macOS ties these to the app's signature. If one looks granted but is refused, remove Waveform from the list and add it again."
+      ? IS_WINDOWS
+        ? "If the microphone stays off, turn on Settings › Privacy & security › Microphone › Let desktop apps access your microphone."
+        : "macOS ties these to the app's signature. If one looks granted but is refused, remove Waveform from the list and add it again."
       : permissionsAreKnown()
         ? "Switched one on and it still says off? Quit and reopen Waveform."
         : "These cannot be read just now, so this page will not hold you up. The card on Transcripts will keep offering them.";

@@ -34,8 +34,9 @@ engines. No account or subscription is required.
 - **Optional AI Polish:** tidy dictated or selected text with a small model
   downloaded onto your Mac, or with a hosted model through OpenRouter.
 
-Apple Silicon and macOS 13 or newer are required. Intel Macs, Windows, and Linux
-are not currently supported. Waveform is pre-1.0; behavior may change between releases.
+Apple Silicon and macOS 13 or newer are required on a Mac. A Windows 10/11 (x64)
+build is in beta; see [Windows (beta)](#windows-beta). Intel Macs and Linux are
+not supported. Waveform is pre-1.0; behavior may change between releases.
 
 ## Install
 
@@ -48,6 +49,24 @@ grant on Waveform's behalf: the microphone, permission to see your key while
 another app is focused, and permission to type the text back.
 
 Needs an Apple Silicon Mac on macOS 13 or newer.
+
+### Windows (beta)
+
+Download `Waveform-<version>-x64-setup.exe` from the same release and run it.
+It installs for your user only and needs no administrator rights. The installer
+is not code-signed yet, so Windows SmartScreen warns the first time: choose
+**More info → Run anyway**.
+
+Hold **Right Alt** to dictate (Ctrl and Shift are in the key picker; Windows
+has no Fn key to watch). Text goes in through the clipboard and Ctrl+V, and the
+clipboard is put back afterwards. Speech and polish models run on the CPU.
+
+Not in the beta yet:
+
+- Meetings record the microphone only, not what the computer plays.
+- Importing an audio file to transcribe.
+- Parakeet and Qwen3-ASR speech models (Whisper and TinyASR work).
+- Polishing a selection when nothing is selected: select the text first.
 
 ## How it works
 
